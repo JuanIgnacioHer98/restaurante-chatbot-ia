@@ -1,0 +1,5 @@
+ollama
+chromadb
+python-dotenv
+# Solo si vas a usar Gemini:
+#google-genai
