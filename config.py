@@ -29,7 +29,7 @@ MODELO_GEMINI = os.getenv("GEMINI_MODEL")  # consulta el nombre actual en Google
 TEMPERATURA = 0.3        # bajo = respuestas más estables y menos inventadas
 CONTEXTO_TOKENS = 4096   # contexto corto para gastar menos VRAM
 N_RESULTADOS = 4         # cuántos platos se pasan al modelo como contexto
-
+MAX_PLATOS_CONTEXTO = 6   # máximo de platos que se pasan al modelo
 UMBRAL_DISTANCIA = 0.6   # provisional: hay que calibrarlo 
 UMBRAL_CON_PALABRAS = 0.70   # más permisivo si el mensaje habla claramente de comida
 
@@ -54,3 +54,13 @@ ETIQUETAS_ALERGENOS = {
 ALERGENOS_VALIDOS = set(ETIQUETAS_ALERGENOS)
 
 DEBUG = os.getenv("DEBUG", "0") == "1"
+
+# Palabras con las que el cliente pide un TIPO de plato -> categoría de la carta
+CATEGORIAS_POR_PALABRAS = {
+    "parrilla": r"carnes?|parrilla|asado|brasas|ternera|entrecot|solomillo|entra[ñn]a|costill\w*|chorizo|pollo",
+    "pasta": r"pastas?|[ñn]oquis|raviol\w*|canelones|tallarines|macarrones",
+    "pescado": r"pescados?|salm[oó]n|merluza",
+    "postre": r"postres?|dulces?|helados?|flan|alfajor\w*",
+    "ensalada": r"ensaladas?",
+    "entrante": r"entrantes?|empanadas?|picar|aperitivos?",
+}

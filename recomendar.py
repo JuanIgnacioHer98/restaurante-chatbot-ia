@@ -25,7 +25,9 @@ from config import (
     RUTA_CHROMA,
     UMBRAL_DISTANCIA,
     UMBRAL_CON_PALABRAS,
-    DEBUG
+    DEBUG,
+    CATEGORIAS_POR_PALABRAS,
+    MAX_PLATOS_CONTEXTO
 
 )
 from llm import generar_respuesta, obtener_embeddings
@@ -57,6 +59,14 @@ def crear_system_prompt(restaurante: dict) -> str:
         "con el personal."
         "7. No inventes datos que no estén en la lista, como popularidad, "
         "ventas, opiniones de clientes u ofertas.\n"
+        "8. La lista que recibes es una selección, no la carta completa. Nunca "
+        "afirmes que la carta no tiene un tipo de plato.\n"
+        "9. Escribe solo en español de España, sin palabras en otros idiomas."
+        "10. Háblale siempre de tú al cliente; nunca digas «el cliente» ni "
+        "«las indicaciones del cliente»."
+        "11. Habla como un camarero: nunca menciones «selección», «lista», "
+        "«notas» ni «restricciones del cliente». Si ofreces un plato, ofrécelo "
+        "sin decir antes que no tienes otros."
     )
 
 
@@ -171,6 +181,67 @@ def es_pregunta_de_horario(texto: str) -> bool:
     patron = r"\b(horarios?|horas?|abre[ns]?|abr[ií]s|abiert[oa]s?|cierra[ns]?|cerr[aá]is)\b"
     return re.search(patron, texto.lower()) is not None
 
+def cumple_perfil(plato: dict, perfil: dict) -> bool:
+    """True si el plato respeta los alérgenos, la dieta y el precio del cliente."""
+    if perfil["alergenos"] & set(plato["alergenos"]):
+        return False
+    if perfil["dieta"] == "vegano" and not plato["vegano"]:
+        return False
+    if perfil["dieta"] == "vegetariano" and not plato["vegetariano"]:
+        return False
+    if perfil["precio_max"] is not None and plato["precio"] > perfil["precio_max"]:
+        return False
+    return True
+
+
+def categorias_pedidas(texto: str) -> list[str]:
+    """Categorías de la carta que el cliente menciona (carne, pasta, postre...)."""
+    texto = texto.lower()
+    return [
+        categoria
+        for categoria, patron in CATEGORIAS_POR_PALABRAS.items()
+        if re.search(rf"\b({patron})\b", texto)
+    ]
+
+
+def seleccionar_platos(carta, coleccion, carta_por_id, pregunta, perfil):
+    """
+    Combina dos fuentes de platos:
+      1. Los de la categoría que el cliente nombra (carne, pasta...), elegidos por código.
+      2. Los más parecidos según la búsqueda semántica.
+    Devuelve (platos, notas). Las notas avisan al modelo de lo que NO se puede ofrecer.
+    """
+    prioritarios, notas = [], []
+    for categoria in categorias_pedidas(pregunta):
+        de_categoria = [p for p in carta["platos"] if p["categoria"] == categoria]
+        compatibles = [p for p in de_categoria if cumple_perfil(p, perfil)]
+        if compatibles:
+            prioritarios.extend(compatibles[:3])  # máx. 3 por categoría, para dar variedad
+        elif de_categoria:
+            notas.append(
+                f"La carta SÍ tiene platos de tipo «{categoria}», pero ninguno es "
+                "compatible con las restricciones del cliente."
+            )
+
+    semanticos = buscar_platos(coleccion, carta_por_id, pregunta, perfil)
+
+    platos, vistos = [], set()
+    for plato in prioritarios + semanticos:
+        if plato["id"] not in vistos:
+            vistos.add(plato["id"])
+            platos.append(plato)
+    return platos[:MAX_PLATOS_CONTEXTO], notas
+
+def resumen_perfil(perfil: dict) -> str:
+    """Texto corto con las restricciones activas, para que el cliente sepa qué se aplica."""
+    partes = []
+    if perfil["alergenos"]:
+        partes.append("sin " + ", ".join(ETIQUETAS_ALERGENOS[a] for a in sorted(perfil["alergenos"])))
+    if perfil["dieta"]:
+        partes.append(perfil["dieta"])
+    if perfil["precio_max"] is not None:
+        partes.append(f"hasta {perfil['precio_max']:.2f} €")
+    return "Restricciones activas: " + (", ".join(partes) if partes else "ninguna") + "."
 # ---------------------------------------------------------------------------
 # Bucle de conversación
 # ---------------------------------------------------------------------------
@@ -189,8 +260,9 @@ def main() -> None:
     perfil = pedir_perfil()
     historial = []  # solo guarda pregunta/respuesta, sin la lista de platos
 
-    print(f"\nBienvenido a {carta['restaurante']['nombre']}. "
+    print(f"\nBienvenido a {carta['restaurante']['nombre']}.\n"
         "Escribe '/carta' para ver todos los platos compatibles o 'salir' para terminar.\n")
+    print(resumen_perfil(perfil) + " Escribe /restricciones para cambiarlas.\n")
     while True:
         pregunta = input("Tú: ").strip()
         if not pregunta:
@@ -198,36 +270,55 @@ def main() -> None:
         if pregunta.lower() in {"salir", "exit", "quit"}:
             break
 
-        #Para ver la carta(No usa el modelo)
+        # Cambiar las restricciones sin reiniciar (no usa el modelo)
+        if pregunta.lower() == "/restricciones":
+            perfil = pedir_perfil()
+            print(f"Bot: Hecho. {resumen_perfil(perfil)}\n")
+            continue
+
+        # Para ver la carta (no usa el modelo)
         if pregunta.lower() == "/carta":
             for p in listar_carta_compatible(carta, perfil):
                 alergenos = ", ".join(ETIQUETAS_ALERGENOS[a] for a in p["alergenos"]) or "ninguno"
                 print(f"  - {p['nombre']}: {p['precio']:.2f} € (alérgenos: {alergenos})")
             print()
             continue
-        #Horario (No usa el modelo)
+
+        # Horario (no usa el modelo)
         if es_pregunta_de_horario(pregunta):
             print(f"Bot: Nuestro horario es: {carta['restaurante']['horario']}.\n")
             continue
-        #En caso de que se pregunte algo que no tiene que ver
-        platos = buscar_platos(coleccion, carta_por_id, pregunta, perfil)
-        if not platos:
-            print("Bot: Solo puedo ayudarte con la carta y el restaurante. "
-                  "Cuéntame qué te apetece comer y te recomiendo algo.\n")
-            continue  
 
-        # Mensaje que ve el modelo: la pregunta + los platos candidatos.
+        platos, notas = seleccionar_platos(carta, coleccion, carta_por_id, pregunta, perfil)
+
+        if not platos:
+            if notas:
+                # Pidió un tipo de plato que existe, pero las restricciones lo excluyen.
+                print("Bot: Tenemos platos de ese tipo, pero ninguno es compatible "
+                      "con tus restricciones actuales.")
+            else:
+                print("Bot: Solo puedo ayudarte con la carta y el restaurante. "
+                      "Cuéntame qué te apetece comer y te recomiendo algo.")
+            print(f"({resumen_perfil(perfil)} Puedes cambiarlas con /restricciones.)\n")
+            continue
+
+        if pregunta.lower() == "/restricciones":
+            perfil = pedir_perfil()
+            historial.clear()   # ← añadir: las respuestas anteriores ya no valen
+            print(f"Bot: Hecho. {resumen_perfil(perfil)}\n")
+            continue
+
         mensaje_con_contexto = (
-            f"Platos disponibles que cumplen las restricciones del cliente:\n"
-            f"{formatear_platos(platos)}\n\n"
-            f"Mensaje del cliente: {pregunta}"
-            #MEJORA 1.1
-            "Instrucciones: si el mensaje no trata sobre comida, la carta o el "
-            "restaurante, responde solo que únicamente puedes ayudar con la carta "
-            "y NO recomiendes platos. Solo puedes mencionar platos de la lista y "
-            "no puedes afirmar nada sobre alérgenos que no figure en ella."
+            "Selección de platos de la carta (NO es la carta completa) que cumplen "
+            "las restricciones del cliente:\n"
+            f"{formatear_platos(platos)}\n"
+            + ("\nNotas: " + " ".join(notas) + "\n" if notas else "")
+            + f"\nMensaje del cliente: {pregunta}\n\n"
+            "Recuerda: solo puedes mencionar platos de la lista y no puedes "
+            "afirmar nada sobre alérgenos que no figure en ella. Nunca digas que la "
+            "carta no tiene un tipo de plato: habla solo de los que aparecen aquí."
         )
-        # Solo conservamos los últimos 6 mensajes para no llenar el contexto.
+
         mensajes = (
             [{"role": "system", "content": system_prompt}]
             + historial[-6:]
@@ -235,9 +326,11 @@ def main() -> None:
         )
         respuesta = generar_respuesta(mensajes)
         print(f"Bot: {respuesta}")
-        # Aviso fijo: lo añade el código, no el modelo, para que nunca falte.
         if perfil["alergenos"]:
             print("(Aviso: confirma siempre los alérgenos con el personal del restaurante.)")
+        # Si algún tipo de plato quedó excluido por las restricciones, lo recordamos.
+        if notas:
+            print(f"({resumen_perfil(perfil)} Puedes cambiarlas con /restricciones.)")
         print()
 
         historial.append({"role": "user", "content": pregunta})
