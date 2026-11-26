@@ -57,10 +57,20 @@ DEBUG = os.getenv("DEBUG", "0") == "1"
 
 # Palabras con las que el cliente pide un TIPO de plato -> categoría de la carta
 CATEGORIAS_POR_PALABRAS = {
-    "parrilla": r"carnes?|parrilla|asado|brasas|ternera|entrecot|solomillo|entra[ñn]a|costill\w*|chorizo|pollo",
+    "parrilla": r"carnes?|parrilla\w*|asado|brasas|ternera|entrecot|solomillo|entra[ñn]a|costill\w*|chorizo|pollo",
     "pasta": r"pastas?|[ñn]oquis|raviol\w*|canelones|tallarines|macarrones",
     "pescado": r"pescados?|salm[oó]n|merluza",
     "postre": r"postres?|dulces?|helados?|flan|alfajor\w*",
     "ensalada": r"ensaladas?",
     "entrante": r"entrantes?|empanadas?|picar|aperitivos?",
+}
+
+# Cómo se nombra cada categoría en los mensajes del bot
+NOMBRES_CATEGORIAS = {
+    "parrilla": "Los platos de parrilla",
+    "pasta": "Las pastas",
+    "pescado": "Los pescados",
+    "postre": "Los postres",
+    "ensalada": "Las ensaladas",
+    "entrante": "Los entrantes",
 }
