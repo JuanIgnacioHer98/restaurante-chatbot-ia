@@ -8,6 +8,7 @@ Sesion (restricciones del cliente + historial) que gestiona quien lo llama:
 la consola tiene una sola sesión y la API tendrá una por usuario.
 """
 import json
+import logging
 import re
 import unicodedata
 from collections import Counter
@@ -30,6 +31,8 @@ from config import (
     UMBRAL_DISTANCIA,
 )
 from llm import generar_respuesta, obtener_embeddings
+
+logger = logging.getLogger("servicio")
 
 
 # ---------------------------------------------------------------------------
@@ -190,14 +193,18 @@ def _normalizar(texto: str) -> str:
     return "".join(c for c in texto if unicodedata.category(c) != "Mn")
 
 
-def _tokens(texto: str) -> set[str]:
-    """Palabras significativas: sin tildes, sin palabras vacías y con el plural simplificado."""
+def _secuencia_tokens(texto: str) -> list[str]:
+    """Palabras significativas EN ORDEN: sin tildes, sin palabras vacías, plural simplificado."""
     palabras = re.findall(r"[a-z0-9]+", _normalizar(texto))
-    return {
+    return [
         p[:-1] if len(p) > 4 and p.endswith("s") else p
         for p in palabras
         if len(p) > 2 and p not in PALABRAS_VACIAS
-    }
+    ]
+
+
+def _tokens(texto: str) -> set[str]:
+    return set(_secuencia_tokens(texto))
 
 
 def es_pregunta_de_detalle(texto: str) -> bool:
@@ -208,6 +215,23 @@ def es_pregunta_de_detalle(texto: str) -> bool:
         r"cuesta|vale|pica\w*|picante|al[eé]rgenos?|gluten|lactosa|porci[oó]n|tarda\w*)\b"
     )
     return re.search(patron, texto.lower()) is not None
+
+
+def es_pregunta_de_listado(texto: str) -> bool:
+    """
+    Detecta peticiones de VER los platos de un tipo ("¿qué pastas tenéis?", "postres").
+    Si el cliente pide una recomendación o habla de su situación, no es un listado:
+    eso lo redacta el modelo.
+    """
+    t = texto.lower()
+    if re.search(r"\b(recomiend\w*|recomend\w*|sugier\w*|sugerenc\w*|prefer\w*|"
+                 r"mejor|rico\w*|apetec\w*|hambre)\b", t):
+        return False
+    patron = (
+        r"\b(qu[eé]|cu[aá]les|opciones|tiene\w*|ten[eé]is|ten[eé]s|hay|ofrec\w*|"
+        r"sirv\w*|muestra\w*|list\w*|carta)\b"
+    )
+    return re.search(patron, t) is not None
 
 
 def buscar_platos_nombrados(carta: dict, texto: str) -> list[dict]:
@@ -234,12 +258,54 @@ def buscar_platos_nombrados(carta: dict, texto: str) -> list[dict]:
     return [p for puntos, p in puntuados if puntos >= mejor - 0.15]
 
 
+UMBRAL_MENCION = 0.55
+
+
+def platos_mencionados(carta: dict, texto: str) -> list[dict]:
+    """
+    Platos de la carta que un texto nombra, aunque abrevie el nombre ("los raviolis de
+    ricotta"), en orden de aparición. Se usa para mostrar tarjetas y para vigilar al modelo.
+
+    Cada palabra del nombre pesa más cuanto menos platos la comparten. Un plato solo
+    cuenta si lo explican palabras que no explica ya otro plato mejor puntuado: así,
+    "milanesa de ternera con patatas fritas" no hace aparecer las patatas fritas ni
+    la milanesa napolitana.
+    """
+    secuencia = _secuencia_tokens(texto)
+    tokens_texto = set(secuencia)
+    tokens_plato = {
+        p["id"]: _tokens(re.sub(r"\([^)]*\)", "", p["nombre"])) for p in carta["platos"]
+    }
+    frecuencia = Counter(t for ts in tokens_plato.values() for t in ts)
+
+    def peso(tokens) -> float:
+        return sum(1 / frecuencia[t] for t in tokens)
+
+    candidatos = []
+    for plato in carta["platos"]:
+        coincidentes = tokens_plato[plato["id"]] & tokens_texto
+        if peso(coincidentes) >= UMBRAL_MENCION:
+            candidatos.append((peso(coincidentes), plato, coincidentes))
+    candidatos.sort(key=lambda x: -x[0])
+
+    explicados, aceptados = set(), []
+    for _, plato, coincidentes in candidatos:
+        if peso(coincidentes - explicados) >= UMBRAL_MENCION:
+            aceptados.append((min(secuencia.index(t) for t in coincidentes), plato))
+            explicados |= coincidentes
+    return [plato for _, plato in sorted(aceptados, key=lambda x: x[0])]
+
+
+def formatear_precio(precio: float) -> str:
+    """46.0 -> '46,00' (coma decimal, como se escribe en España)."""
+    return f"{precio:.2f}".replace(".", ",")
+
+
 def describir_plato(plato: dict, perfil: dict) -> str:
     """Ficha de un plato sacada de la carta (sin modelo), con aviso si choca con el perfil."""
     alergenos = ", ".join(ETIQUETAS_ALERGENOS[a] for a in plato["alergenos"]) or "ninguno"
-    precio = f"{plato['precio']:.2f}".replace(".", ",")
     texto = (
-        f"{plato['nombre']} ({precio} €). {plato['descripcion']} "
+        f"{plato['nombre']} ({formatear_precio(plato['precio'])} €). {plato['descripcion']} "
         f"Ingredientes: {', '.join(plato['ingredientes'])}. Alérgenos: {alergenos}."
     )
     conflictos = sorted(perfil["alergenos"] & set(plato["alergenos"]))
@@ -331,6 +397,12 @@ def seleccionar_platos(carta, coleccion, carta_por_id, pregunta, perfil) -> Sele
     return Seleccion(platos[:MAX_PLATOS_CONTEXTO], excluidas)
 
 
+def respuesta_segura(platos: list[dict]) -> str:
+    """Respuesta de emergencia, sin modelo: los primeros platos candidatos."""
+    lineas = "\n".join(f"- {p['nombre']} ({formatear_precio(p['precio'])} €)" for p in platos[:3])
+    return f"Te propongo estos platos:\n{lineas}\n\n¿Quieres que te cuente qué lleva alguno?"
+
+
 def formatear_platos(platos: list[dict]) -> str:
     """Convierte los platos en texto para pasárselos al modelo como contexto."""
     lineas = []
@@ -352,13 +424,14 @@ class Respuesta:
     """Resultado de procesar un mensaje. Lo que se muestra al cliente es `texto`;
     el resto son datos estructurados (para tarjetas en la web, avisos, tests...)."""
 
-    # "recomendacion" | "detalle_plato" | "aclaracion" | "horario"
+    # "recomendacion" | "detalle_plato" | "listado_categoria" | "aclaracion" | "horario"
     # | "categoria_excluida" | "fuera_de_tema"
     tipo: str
     texto: str
     platos: list = field(default_factory=list)                # platos a los que se refiere
     categorias_excluidas: list = field(default_factory=list)  # tipos de plato que no se pueden ofrecer
     aviso_alergenos: bool = False                             # recordar que confirme con el personal
+    corregida: bool = False                                   # se descartó el texto del modelo por seguridad
 
 
 class Asistente:
@@ -379,6 +452,47 @@ class Asistente:
     def carta_compatible(self, perfil: dict) -> list[dict]:
         """Todos los platos que cumplen el perfil, sin intervención del modelo."""
         return [p for p in self.carta["platos"] if cumple_perfil(p, perfil)]
+
+    def _listar_categorias(self, categorias: list[str], mensaje: str, perfil: dict) -> Respuesta:
+        """Lista, sin modelo, los platos de cada categoría pedida que cumplen el perfil."""
+        # "carnes rojas": dejamos fuera el pollo y quedan los platos de ternera o cerdo.
+        solo_rojas = re.search(r"\broja?s?\b", mensaje.lower()) is not None
+
+        bloques, platos, excluidas = [], [], {}
+        for categoria in categorias:
+            de_categoria = [p for p in self.carta["platos"] if p["categoria"] == categoria]
+            if solo_rojas and categoria == "parrilla":
+                de_categoria = [
+                    p for p in de_categoria
+                    if any(k in ing for ing in p["ingredientes"] for k in ("ternera", "cerdo"))
+                ]
+            compatibles = [p for p in de_categoria if cumple_perfil(p, perfil)]
+            if compatibles:
+                lineas = "\n".join(
+                    f"- {p['nombre']} ({formatear_precio(p['precio'])} €)" for p in compatibles
+                )
+                nombre = NOMBRES_CATEGORIAS.get(categoria, f"Los platos de tipo {categoria}")
+                bloques.append(f"{nombre} que tenemos:\n{lineas}")
+                platos.extend(compatibles)
+            elif de_categoria:
+                excluidas[categoria] = texto_exclusion(categoria, de_categoria, perfil)
+
+        exclusion = " ".join(excluidas.values())
+        if not platos:
+            return Respuesta(
+                "categoria_excluida",
+                f"{exclusion} Cuéntame qué más te apetece y te propongo algo que encaje.",
+                categorias_excluidas=list(excluidas),
+            )
+        texto = "\n\n".join(([exclusion] if exclusion else []) + bloques)
+        texto += "\n\n¿Quieres que te cuente qué lleva alguno?"
+        return Respuesta(
+            "listado_categoria",
+            texto,
+            platos=platos,
+            categorias_excluidas=list(excluidas),
+            aviso_alergenos=bool(perfil["alergenos"]),
+        )
 
     def responder(self, sesion: Sesion, mensaje: str) -> Respuesta:
         """Procesa un mensaje. Si recomienda, añade el turno al historial de la sesión."""
@@ -405,7 +519,12 @@ class Asistente:
                 opciones = ", ".join(nombres[:-1]) + " o " + nombres[-1]
                 return Respuesta("aclaracion", f"¿A cuál te refieres: {opciones}?", platos=nombrados)
 
-        # 3. Selección de platos candidatos.
+        # 3. "¿Qué pastas tenéis?": el listado sale de la carta, sin modelo.
+        categorias = categorias_pedidas(mensaje)
+        if categorias and es_pregunta_de_listado(mensaje):
+            return self._listar_categorias(categorias, mensaje, perfil)
+
+        # 4. Selección de platos candidatos.
         seleccion = seleccionar_platos(
             self.carta, self.coleccion, self.carta_por_id, mensaje, perfil
         )
@@ -425,7 +544,7 @@ class Asistente:
                 "Cuéntame qué te apetece comer y te recomiendo algo.",
             )
 
-        # 4. El modelo redacta la recomendación con esos platos.
+        # 5. El modelo redacta la recomendación con esos platos.
         mensaje_con_contexto = (
             "Platos que puedes recomendar (todos respetan las restricciones de "
             "quien pregunta):\n"
@@ -440,6 +559,20 @@ class Asistente:
             + [{"role": "user", "content": mensaje_con_contexto}]
         )
         texto = generar_respuesta(mensajes)
+
+        # Guardia de salida: si el modelo nombra un plato que NO cumple las restricciones
+        # (por ejemplo, uno con gluten para un celíaco), se descarta su texto y se
+        # responde con una lista segura sacada de la carta.
+        mencionados = platos_mencionados(self.carta, texto)
+        incumplen = [p for p in mencionados if not cumple_perfil(p, perfil)]
+        corregida = bool(incumplen)
+        if corregida:
+            logger.warning(
+                "Respuesta del modelo descartada: menciona %s", [p["id"] for p in incumplen]
+            )
+            texto = respuesta_segura(seleccion.platos)
+            mencionados = seleccion.platos[:3]
+
         # Lo que no se puede ofrecer lo dice el código, no el modelo.
         if exclusion:
             texto = f"{exclusion}\n\n{texto}"
@@ -451,7 +584,8 @@ class Asistente:
         return Respuesta(
             "recomendacion",
             texto,
-            platos=seleccion.platos,
+            platos=mencionados,  # solo los que el texto menciona: son las tarjetas de la web
             categorias_excluidas=list(seleccion.excluidas),
             aviso_alergenos=aviso,
+            corregida=corregida,
         )

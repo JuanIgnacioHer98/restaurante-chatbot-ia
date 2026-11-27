@@ -17,6 +17,10 @@ RUTA_CARTA = BASE_DIR / "datos" / "carta.json"   # fuente de verdad de la carta
 RUTA_CHROMA = BASE_DIR / "chroma_db"             # aquí Chroma guarda los vectores
 NOMBRE_COLECCION = "carta"
 
+# --- Sesiones de la API ---
+SESION_TTL_MIN = int(os.getenv("SESION_TTL_MIN", "30"))   # minutos de inactividad antes de caducar
+SESIONES_MAX = int(os.getenv("SESIONES_MAX", "500"))      # máximo de conversaciones activas
+
 # --- Modelos ---
 # "ollama" (local) o "gemini" (API). Se cambia desde el .env sin tocar código.
 PROVEEDOR_LLM = os.getenv("LLM_PROVIDER", "ollama")
