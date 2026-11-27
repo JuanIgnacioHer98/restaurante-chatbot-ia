@@ -1,5 +1,7 @@
 ollama
 chromadb
 python-dotenv
+fastapi
+uvicorn
 # Solo si vas a usar Gemini:
 #google-genai
