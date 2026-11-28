@@ -10,3 +10,6 @@ chroma_db/
 
 # Archivos con variables de entorno y secretos
 .env
+
+# Caché de pytest
+.pytest_cache/
