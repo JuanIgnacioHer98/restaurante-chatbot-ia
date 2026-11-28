@@ -19,10 +19,17 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from config import ETIQUETAS_ALERGENOS, PROVEEDOR_LLM, SESION_TTL_MIN, SESIONES_MAX
+from config import (
+    CORS_ORIGINS,
+    ETIQUETAS_ALERGENOS,
+    PROVEEDOR_LLM,
+    SESION_TTL_MIN,
+    SESIONES_MAX,
+)
 from servicio import Asistente, crear_perfil, resumen_perfil
 from sesiones import GestorSesiones, SesionesLlenas
 
@@ -49,6 +56,16 @@ app = FastAPI(
     "respetando alergias, dieta y presupuesto.",
     version="0.2.0",
     lifespan=lifespan,
+)
+
+
+# CORS: el navegador solo deja que una web llame a esta API si el origen de la web
+# está autorizado. Se listan los orígenes concretos (nunca "*") y no se usan cookies.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST", "PUT"],
+    allow_headers=["Content-Type"],
 )
 
 

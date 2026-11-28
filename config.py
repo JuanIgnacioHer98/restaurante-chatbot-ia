@@ -78,3 +78,11 @@ NOMBRES_CATEGORIAS = {
     "ensalada": "Las ensaladas",
     "entrante": "Los entrantes",
 }
+
+# --- CORS ---
+# Webs autorizadas a llamar a la API desde el navegador, separadas por comas.
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if o.strip()
+]
