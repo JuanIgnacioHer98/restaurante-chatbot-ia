@@ -1,8 +1,6 @@
 # Brasas del Plata · Asistente de IA para restaurante
 
-<!-- Cuando la pestaña Actions del repositorio muestre los tests en verde, descomenta esta línea:
 ![Tests](https://github.com/JuanIgnacioHer98/restaurante-chatbot-ia/actions/workflows/tests.yml/badge.svg)
--->
 
 Asistente que recomienda platos de una carta según la situación del cliente
 («voy con niños», «tengo mucha hambre», «una cena romántica»), respetando sus
