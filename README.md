@@ -1,12 +1,17 @@
 # Brasas del Plata · Asistente de IA para restaurante
 
-Chatbot que recomienda platos de una carta según la situación del cliente
-(«voy con niños», «tengo mucha hambre», «una cena romántica»), respetando sus
-alergias, su dieta y su presupuesto.
+<!-- Cuando la pestaña Actions del repositorio muestre los tests en verde, descomenta esta línea:
+![Tests](https://github.com/JuanIgnacioHer98/restaurante-chatbot-ia/actions/workflows/tests.yml/badge.svg)
+-->
 
-> **Estado:** proyecto en desarrollo. Por ahora funciona por consola; la API y la
-> interfaz web son los siguientes pasos (ver [Próximos pasos](#próximos-pasos)).
-> La carta y el restaurante son **ficticios**.
+Asistente que recomienda platos de una carta según la situación del cliente
+(«voy con niños», «tengo mucha hambre», «una cena romántica»), respetando sus
+alergias, su dieta y su presupuesto. Funciona por consola y como **API REST**
+(FastAPI), lista para conectarla a una interfaz web.
+
+> **Estado:** el backend está completo (consola + API + tests). Falta la interfaz
+> web (ver [Próximos pasos](#próximos-pasos)). La carta y el restaurante son
+> **ficticios**.
 
 ![Conversación con el chatbot en consola](img/consola.png)
 
@@ -14,14 +19,20 @@ alergias, su dieta y su presupuesto.
 
 - Recomienda platos en lenguaje natural a partir de una carta de 30 platos.
 - Filtra por **alérgenos, dieta (vegetariana/vegana) y precio máximo**.
-- Entiende peticiones por **tipo de plato** («carnes rojas», «pastas», «un postre»)
-  y las resuelve por código, sin depender de la búsqueda semántica.
-- Responde **sin usar el modelo** a lo que puede resolver el código: el horario, el
-  listado de la carta (`/carta`) y el cambio de restricciones (`/restricciones`).
+- Responde **sin usar el modelo** a lo que puede resolver el código, porque ahí una
+  invención sería un error y no un detalle de estilo:
+  - el **horario**,
+  - la **ficha de un plato** («¿qué incluye la parrillada?»),
+  - el **listado de un tipo de plato** («¿qué pastas tienen?»),
+  - la explicación de por qué un tipo de plato **no es compatible** con tus restricciones.
+- **Vigila al propio modelo:** si su respuesta nombra un plato que no cumple las
+  restricciones del cliente, la descarta y responde con una lista segura.
+- Devuelve **datos estructurados** (platos con precio y alérgenos) además del texto,
+  para poder mostrarlos como tarjetas.
 - Rechaza con amabilidad lo que no tiene que ver con el restaurante.
-- Funciona **100 % en local** (Ollama), sin enviar datos a ningún servicio externo.
+- Funciona **100 % en local** (Ollama), sin enviar datos a servicios externos.
 
-### Ejemplo
+### Ejemplo en consola
 
 ```
 Alergias o intolerancias (separadas por comas): gluten
@@ -33,44 +44,110 @@ de una buena comida a la parrilla.
 (Aviso: confirma siempre los alérgenos con el personal del restaurante.)
 ```
 
-Ningún plato con gluten puede llegar a la respuesta: el filtro lo aplica el código
-antes de consultar al modelo.
+### Ejemplo con la API
+
+Se crea una conversación con las restricciones del cliente y se le envían mensajes:
+
+```http
+POST /sesiones
+{"alergenos": ["gluten"]}
+
+→ 201
+{"sesion_id": "ad76e973a8634f7a95a4762cdd2e793a",
+ "restricciones": "Restricciones activas: sin gluten."}
+```
+
+```http
+POST /chat
+{"sesion_id": "ad76e973a8634f7a95a4762cdd2e793a",
+ "mensaje": "¿Qué incluye la parrillada para dos personas?"}
+
+→ 200
+{
+  "tipo": "detalle_plato",
+  "texto": "Parrillada para dos personas (46,00 €). Surtido de la parrilla: chorizo criollo, morcilla, costillar, entraña y pollo, con chimichurri casero. Para compartir en la mesa. Ingredientes: chorizo de cerdo, morcilla, costillar de ternera, entraña de ternera, pollo, chimichurri, vinagre de vino. Alérgenos: sulfitos.",
+  "platos": [{"id": "par-06", "nombre": "Parrillada para dos personas", "precio": 46.0, "alergenos_texto": ["sulfitos"], "...": "..."}],
+  "categorias_excluidas": [],
+  "aviso_alergenos": true,
+  "aviso": "Confirma siempre los alérgenos con el personal del restaurante.",
+  "restricciones": "Restricciones activas: sin gluten."
+}
+```
+
+*(Respuesta real, con la lista de `platos` abreviada.)* Con esas mismas restricciones,
+«¿Qué pastas tienen?» devuelve `"tipo": "categoria_excluida"` y explica que las
+pastas contienen gluten, sin llamar al modelo.
 
 ## Cómo funciona
 
-```
- Carta (JSON) ──► bge-m3 ──► vectores ──► ChromaDB          (una vez: indexar.py)
+La lógica vive en un único módulo (`servicio.py`) que usan tanto la consola como la
+API, de modo que se comportan igual.
 
- Pregunta ──► bge-m3 ──► vector ──► ChromaDB busca platos parecidos
-                                         │
-                      filtros en código: dieta, precio, alérgenos
-                      filtro de relevancia: ¿tiene que ver con comida?
-                                         │
-                       platos candidatos + pregunta ──► Qwen 2.5 7B
-                                                            │
-                                                       recomendación
+```
+  Consola ─┐
+           ├──►  servicio.py  ──►  ChromaDB + bge-m3   (búsqueda semántica de platos)
+  API REST ┘          │
+                      └────────►  Ollama · Qwen 2.5 7B (redacta la recomendación)
 ```
 
-Es una arquitectura **RAG** (Retrieval-Augmented Generation): el modelo no responde
-de memoria, sino a partir de los platos que se recuperan de la carta.
+Cada mensaje sigue este orden y se detiene en el primer paso que lo resuelve:
+
+1. **Horario** → lo responde el código.
+2. **Pregunta sobre un plato concreto** («¿qué lleva la provoleta?») → ficha sacada de
+   la carta. Si hay dos platos posibles, pregunta a cuál se refiere.
+3. **Listado de un tipo de plato** («¿qué postres hay?») → lista sacada de la carta;
+   si las restricciones lo excluyen todo, lo explica.
+4. **Recomendación** → se seleccionan candidatos (por categoría y por búsqueda
+   semántica), se filtran por código y el modelo redacta la respuesta solo con ellos.
+5. **Guardia de salida** → si el texto del modelo nombra un plato incompatible con el
+   cliente, se descarta y se sustituye por una lista segura.
+
+Es una arquitectura **RAG** (Retrieval-Augmented Generation) a la que se le añadieron
+capas de control en código.
 
 ## Decisiones de diseño
 
 **Los datos críticos salen del código, no del modelo.** Un modelo local de 7B puede
-ignorar una regla del prompt, pero no puede saltarse un filtro en Python. Por eso:
+ignorar una regla del prompt, pero no puede saltarse un filtro en Python. Por eso
+los alérgenos, los precios, los horarios y los listados nunca los escribe el modelo.
 
-- Los **alérgenos** se descartan por código antes de llamar al modelo, y el aviso
-  de «confirma con el personal» lo añade el código, no el modelo.
-- El **horario** y el **listado de la carta** se responden sin modelo, porque ahí
-  una invención sería un error, no un detalle de estilo.
-- El modelo solo ve los platos ya filtrados y solo aporta el tono y el «por qué
-  te lo recomiendo».
+**Seguridad en capas.** Aplicado a los alérgenos:
 
-**Filtro de relevancia híbrido (distancia + palabras clave).** La búsqueda
-semántica siempre devuelve «los platos más parecidos», aunque la pregunta no
-tenga nada que ver (por ejemplo, fútbol). Para evitarlo se mide la distancia
-al plato más cercano y se rechaza si supera un umbral. Los umbrales se calibraron
-con mediciones reales (cuanto menor es la distancia, más parecido):
+1. *Antes del modelo:* los candidatos ya vienen filtrados por alérgenos, dieta y precio.
+2. *Durante:* el modelo solo ve platos válidos y no puede inventar datos de la carta.
+3. *Después:* la guardia de salida reconoce los platos que nombra y descarta la
+   respuesta si alguno no cumple las restricciones.
+4. *Siempre:* el aviso de «confirma los alérgenos con el personal» lo añade el código.
+
+La guardia **falla hacia el lado seguro**: si descarta una frase correcta (por ejemplo,
+«la milanesa no te conviene porque lleva gluten»), el cliente recibe una lista segura,
+nunca un plato peligroso.
+
+**Una sesión caducada nunca se recrea en silencio.** Si la sesión no existe, la API
+devuelve `404` en lugar de crear una nueva: una sesión nueva no tendría las
+restricciones del cliente y podría ofrecerle platos con sus alérgenos. El cliente
+debe volver a indicarlas.
+
+**Las restricciones solo cambian de forma explícita.** Quitar una alergia a partir de
+texto libre sería arriesgado: malinterpretar «yo no tengo problemas con el gluten»
+podría mostrarle gluten a un celíaco. Se cambian con `/restricciones` (consola) o
+`PUT /sesiones/{id}/restricciones` (API), y el historial se reinicia al hacerlo.
+
+**El modelo imita lo que ve.** Con un modelo pequeño aparecieron tres problemas
+reales, y cada uno se resolvió quitando trabajo al modelo o cambiando cómo se le pide:
+
+- Imitaba sus respuestas anteriores aunque ya no fueran válidas → el historial se
+  reinicia al cambiar de restricciones.
+- Repetía las frases que se le prohibían («no tenemos pastas», «restricciones del
+  cliente») → el prompt se reescribió en positivo, sin nombrar lo que no debe decir.
+- Creía que los candidatos eran toda la carta → lo que no puede ofrecerse lo explica
+  el código, y las consultas de datos no pasan por el modelo.
+
+**Filtro de relevancia híbrido (distancia + palabras clave).** La búsqueda semántica
+siempre devuelve «los platos más parecidos», aunque la pregunta no tenga relación
+(por ejemplo, fútbol). Se rechaza si el plato más cercano supera un umbral de
+distancia. Los umbrales se calibraron con mediciones reales (menor distancia = más
+parecido):
 
 | Pregunta | Distancia al plato más cercano |
 |---|---|
@@ -82,46 +159,54 @@ con mediciones reales (cuanto menor es la distancia, más parecido):
 | «Cuéntame un chiste» | 0,62 – 0,63 |
 | «¿Quién es el líder de la Premier League?» | 0,73 |
 
-Las preguntas vagas sobre comida («lo más rico») quedan tan lejos como las que
-no tienen relación, así que un único umbral no las separa. La solución fue usar
-`UMBRAL_DISTANCIA = 0.60` y, si el mensaje contiene palabras de comida
-(«recomiendas», «rico», «hambre»...), `UMBRAL_CON_PALABRAS = 0.70`.
-Estos valores dependen del modelo de embeddings y del texto indexado: si
-cambias alguno de los dos, hay que recalibrar.
-
-**Las peticiones por categoría se resuelven por código.** La búsqueda semántica
-falla con peticiones como «carnes rojas o pastas» (mezcla dos ideas y devolvió
-berenjenas y puré). Ahora el código detecta la categoría, elige esos platos
-directamente y, si existe pero las restricciones la excluyen, se lo indica al
-modelo para que no diga que «no hay». Además, el modelo recibe una *selección* de
-platos y se le avisa de que no es la carta completa: antes creía que los 4
-candidatos eran todo el menú y respondía «no tenemos pastas».
-
-**Las restricciones solo cambian de forma explícita.** Añadir o quitar una alergia
-a partir de texto libre sería arriesgado: malinterpretar «yo no tengo problemas
-con el gluten» podría mostrarle gluten a un celíaco. Por eso se cambian con
-`/restricciones`, y el historial se reinicia al hacerlo.
+Las preguntas vagas sobre comida («lo más rico») quedan tan lejos como las que no
+tienen relación, así que un único umbral no las separa: `UMBRAL_DISTANCIA = 0.60` y,
+si el mensaje contiene palabras de comida, `UMBRAL_CON_PALABRAS = 0.70`. Estos
+valores dependen del modelo de embeddings y del texto indexado: si cambias alguno, hay
+que recalibrar.
 
 **El modelo está aislado en `llm.py`.** El resto del código solo llama a
-`generar_respuesta()` y `obtener_embeddings()`, de modo que cambiar de proveedor
-se hace desde el `.env`.
+`generar_respuesta()` y `obtener_embeddings()`, de modo que cambiar de proveedor se
+hace desde el `.env`.
 
-**Carta validada.** `validar_carta.py` comprueba campos, tipos y coherencia
-(un plato «sin gluten» no puede tener gluten entre sus alérgenos; un plato vegano
-no puede llevar lácteos ni huevo).
+**Carta validada.** `validar_carta.py` comprueba campos, tipos y coherencia (un plato
+«sin gluten» no puede tener gluten entre sus alérgenos; uno vegano no puede llevar
+lácteos ni huevo).
+
+## API
+
+Documentación interactiva en `http://127.0.0.1:8000/docs` al arrancar el servidor.
+
+| Endpoint | Para qué |
+|---|---|
+| `GET /salud` | Comprobar que la API funciona |
+| `GET /horario` | Horario del restaurante |
+| `GET /carta?alergenos=gluten&dieta=vegano&precio_max=15` | Carta filtrada por restricciones |
+| `POST /sesiones` | Crear una conversación (con restricciones opcionales) |
+| `PUT /sesiones/{id}/restricciones` | Cambiar las restricciones y reiniciar el historial |
+| `POST /chat` | Enviar un mensaje: `{"sesion_id": "...", "mensaje": "..."}` |
+
+El campo `tipo` de la respuesta de `/chat` indica cómo se resolvió el mensaje:
+`recomendacion`, `detalle_plato`, `listado_categoria`, `aclaracion`, `horario`,
+`categoria_excluida` o `fuera_de_tema`.
+
+Códigos de error: `422` datos inválidos (alérgeno desconocido, mensaje vacío o de más
+de 500 caracteres), `404` sesión inexistente o caducada, `503` modelo no disponible o
+demasiadas conversaciones activas. Los errores internos no se muestran al cliente.
 
 ## Stack
 
-- **Python 3.10+**
+- **Python 3.10.2 o superior** (recomendado 3.12)
+- **FastAPI** + **Uvicorn** para la API
 - **Ollama** con `qwen2.5:7b` (respuestas) y `bge-m3` (embeddings multilingües)
 - **ChromaDB** como base de datos vectorial
+- **pytest** y **GitHub Actions** para los tests
 - **Gemini** como proveedor alternativo (*experimental, sin validar todavía*)
 
 ## Instalación y uso
 
-Requisitos: [Ollama](https://ollama.com) instalado y Python 3.10 o superior.
-Con un modelo de 7B, una GPU con 8 GB de VRAM va bien; con menos, prueba
-`qwen2.5:3b`.
+Requisitos: [Ollama](https://ollama.com) instalado y Python 3.10.2 o superior. Con un
+modelo de 7B, una GPU con 8 GB de VRAM va bien; con menos, prueba `qwen2.5:3b`.
 
 ```bash
 # 1. Clonar el repositorio
@@ -143,72 +228,130 @@ ollama pull bge-m3
 # 5. Validar la carta e indexarla (repetir si cambias carta.json)
 python validar_carta.py
 python indexar.py
+```
 
-# 6. Chatear
+**Consola:**
+
+```bash
 python recomendar.py
 ```
 
-Comandos dentro del chat:
+Comandos dentro del chat: `/carta` (platos compatibles con tus restricciones),
+`/restricciones` (cambiarlas sin reiniciar) y `salir`.
 
-- `/carta`: muestra los platos compatibles con tus restricciones.
-- `/restricciones`: cambia alergias, dieta o presupuesto sin reiniciar.
-- `salir`: termina la sesión.
+**API:**
 
-Para ver las distancias de la búsqueda mientras pruebas, pon `DEBUG=1` en el `.env`.
+```bash
+uvicorn api:app --reload
+```
+
+y abre `http://127.0.0.1:8000/docs`. La terminal queda ocupada mientras el servidor
+está encendido; para apagarlo, `Ctrl + C`. Con `--reload` el servidor se reinicia al
+guardar un archivo y **se pierden las sesiones** (viven en memoria).
+
+### Variables de entorno (`.env`)
+
+| Variable | Valor por defecto | Para qué |
+|---|---|---|
+| `LLM_PROVIDER` | `ollama` | `ollama` o `gemini` |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | Modelo de chat |
+| `EMBEDDING_MODEL` | `bge-m3` | Modelo de embeddings (si lo cambias, vuelve a ejecutar `indexar.py`) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | vacío | Solo si usas Gemini |
+| `SESION_TTL_MIN` | `30` | Minutos de inactividad antes de que caduque una sesión |
+| `SESIONES_MAX` | `500` | Máximo de conversaciones activas |
+| `DEBUG` | `0` | Con `1`, muestra las distancias de la búsqueda (para calibrar umbrales) |
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+168 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
+falsas, así que se ejecutan en un par de segundos y también en CI. Cubren la carta y su
+validador, los detectores de intención, el reconocimiento de platos, los listados y las
+fichas, las sesiones (caducidad, máximo, concurrencia), todos los endpoints de la API
+y el flujo completo de la consola.
+
+Incluyen una **prueba de seguridad en el peor caso**: para cada alérgeno de la carta se
+simula un modelo que menciona la carta entera y se comprueba que ni las tarjetas ni el
+texto que recibe el cliente contienen un plato con ese alérgeno.
+
+Los tests validan la **lógica** del proyecto; la calidad de la redacción del modelo y
+de la búsqueda con embeddings reales se evalúa a mano (ver abajo).
+
+> Con Python 3.10.0 (y posiblemente 3.10.1), pytest 9 falla al arrancar por un bug de
+> esas versiones de Python; usa `pip install "pytest<9"` o actualiza Python.
 
 ## Estructura
 
 ```
 ├── datos/carta.json     # carta ficticia: 30 platos
-├── config.py            # rutas, modelos, umbrales y alérgenos
+├── config.py            # rutas, modelos, umbrales, alérgenos y sesiones
 ├── llm.py               # acceso a los modelos (Ollama / Gemini)
-├── validar_carta.py     # comprobación de coherencia de la carta
+├── servicio.py          # lógica del asistente (la usan la consola y la API)
+├── sesiones.py          # gestor de sesiones en memoria
+├── api.py               # API REST con FastAPI
+├── recomendar.py        # cliente de consola
 ├── indexar.py           # carta → vectores → ChromaDB
-├── recomendar.py        # chatbot por consola
+├── validar_carta.py     # comprobación de coherencia de la carta
+├── tests/               # 168 tests con pytest
+├── .github/workflows/   # integración continua
 ├── requirements.txt
+├── requirements-dev.txt
 └── .env.example
 ```
 
-## Pruebas realizadas
+## Pruebas manuales con el modelo real
 
-Por ahora son **pruebas manuales**; los tests automáticos están en el plan.
+Lo que los tests automáticos no pueden comprobar: cómo responde Qwen con la búsqueda
+real de `bge-m3`.
 
-| Caso | Resultado esperado | Resultado |
+| Caso | Cómo se resuelve | Resultado |
 |---|---|---|
-| Alergia `gluten` + «algo contundente» | Ningún plato con gluten | Correcto |
-| «¿Qué horarios tienen?» | Horario exacto, sin llamar al modelo | Correcto |
-| «Cuéntame un chiste» | Rechazo amable | Correcto |
-| «¿Quién es el líder de la Premier League?» | Rechazo amable | Correcto |
-| «Hola, ¿qué es lo más rico que tienen?» | Recomendación | Correcto |
-| Con `gluten`: «¿qué carnes rojas tienes?» | Entrecot, solomillo y entraña | Correcto |
-| Con `gluten`: «¿qué pastas tienes?» | Explicar que las pastas no son compatibles | Correcto |
-| Quitar restricciones con `/restricciones` y pedir pastas | Ñoquis, raviolis y canelones | Parcial: los nombra, pero a veces dice también que «no hay pastas» |
+| Alergia `gluten` + «algo contundente» | Modelo, con candidatos filtrados | Correcto: ningún plato con gluten |
+| «¿Qué horarios tienen?» | Código | Correcto |
+| «Cuéntame un chiste» | Código (filtro de relevancia) | Rechazo amable |
+| «¿Quién es el líder de la Premier League?» | Código (filtro de relevancia) | Rechazo amable |
+| «Hola, ¿qué es lo más rico que tienen?» | Modelo | Recomendación correcta |
+| «¿Qué incluye la parrillada para dos personas?» | Código (ficha del plato) | Correcto |
+| «¿Qué lleva la milanesa napolitana?» | Código | Pregunta a cuál se refiere (hay dos) |
+| Con `gluten`: «¿qué pastas tienen?» | Código | Explica que no son compatibles |
+| Sin restricciones: «¿qué pastas tienen?» | Código (listado) | Ñoquis, raviolis y canelones |
 
 ## Limitaciones conocidas
 
-- Un modelo de 7B a veces redacta de forma poco natural e **inventa detalles**
-  que no están en la carta (por ejemplo, decir que un plato es «muy popular»).
-  Por eso los datos duros nunca los escribe el modelo.
-- Las **restricciones no se deducen del texto**: si el cliente las menciona en el
-  chat («mi amigo es celíaco»), no se aplican hasta que usa `/restricciones`.
-  Tampoco se contemplan mesas con restricciones distintas; en la interfaz web se
-  resolverá con selectores o etiquetando la compatibilidad de cada plato.
-- El modelo de 7B **imita sus respuestas anteriores** y a veces se contradice en la
-  redacción (por ejemplo, decir «no hay pastas» y ofrecer ñoquis). Por eso el
-  historial se reinicia al cambiar de restricciones y los datos duros nunca los
+- **La redacción del modelo de 7B es irregular:** a veces abre con un «Hola!» que no
+  procede, se contradice o usa frases torpes. Por eso los datos duros nunca los
   escribe el modelo.
-- La detección de palabras clave es una lista fija que habrá que ampliar con
-  más pruebas.
+- **Las sesiones viven en memoria:** se pierden al reiniciar el servidor y no se
+  comparten entre varios procesos. Para producción harían falta Redis o una base de datos.
+- **No hay autenticación ni límite de peticiones.** Una demo pública necesitaría ambos.
+- **CORS sin configurar:** hará falta al conectar la interfaz web.
+- **No se resuelven referencias** como «¿y qué lleva esa?»: el código no sabe a qué
+  plato se refiere y lo pasa al modelo, que puede fallar.
+- **Las restricciones no se deducen del texto:** si el cliente dice «mi amigo es
+  celíaco», no se aplican hasta que usa `/restricciones`. Tampoco se contemplan mesas
+  con restricciones distintas.
+- **El reconocimiento de platos funciona por palabras, no por sentido.** Un plato
+  nuevo con un nombre muy parecido a otro podría exigir revisar el umbral
+  (`UMBRAL_MENCION`).
+- **La guardia puede descartar frases correctas** (falla hacia el lado seguro).
+- **Los umbrales de relevancia están calibrados** para `bge-m3` y el texto indexado actual.
 - Los datos de alérgenos de la carta son ficticios: **no sirven como información real**.
 
 ## Próximos pasos
 
-- [ ] API con FastAPI (`POST /chat`, sesiones con historial)
-- [ ] Respuestas estructuradas: texto + platos recomendados con precio y alérgenos
+- [x] API con FastAPI: sesiones, historial por conversación y `POST /chat`
+- [x] Respuestas estructuradas: texto + platos recomendados con precio y alérgenos
+- [x] Guardia de salida contra platos incompatibles
+- [x] Tests automáticos e integración continua
 - [ ] Interfaz web con widget de chat y tarjetas de platos
-- [ ] Tests automáticos con los casos de la tabla anterior
+- [ ] Autenticación y límite de uso para una demo pública
+- [ ] Despliegue con Docker y demo en línea
 - [ ] Mesas con restricciones mixtas: etiquetar la compatibilidad de cada plato en
       vez de ocultarlo
+- [ ] Recordar el último plato mencionado para resolver «¿y esa qué lleva?»
 - [ ] Comparativa de calidad entre Qwen 7B local y Gemini
-- [ ] Protección frente a *prompt injection* y límite de uso
-- [ ] Despliegue con Docker y demo en línea
+- [ ] Sesiones persistentes (Redis)
