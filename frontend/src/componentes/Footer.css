@@ -1,0 +1,32 @@
+.pie {
+  padding: 3rem 0 1.5rem;
+  background: var(--carbon);
+  color: var(--texto-sobre-oscuro);
+}
+
+.pie__columnas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 2rem;
+}
+
+.pie__titulo {
+  margin-bottom: 0.5rem;
+  font-size: 1.1rem;
+  color: var(--dorado);
+}
+
+.pie p {
+  margin: 0;
+}
+
+.pie a {
+  color: var(--dorado);
+}
+
+.pie .pie__legal {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  font-size: 0.875rem;
+  border-top: 1px solid rgba(250, 245, 238, 0.15);
+}

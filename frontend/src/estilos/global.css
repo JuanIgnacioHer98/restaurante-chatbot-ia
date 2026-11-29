@@ -1,0 +1,109 @@
+/* Estilos globales: colores, tipografía y piezas que usa toda la página. */
+:root {
+  --carbon: #1c1917;
+  --crema: #faf5ee;
+  --texto: #292524;
+  --texto-apagado: #57534e;
+  --texto-sobre-oscuro: #c9c2b8;
+  --brasa: #b83a0b;
+  --brasa-oscura: #9a3009;
+  --dorado: #e0b45f;
+  --altura-cabecera: 4rem;
+  --fuente-titulos: Georgia, 'Times New Roman', serif;
+  --fuente-texto: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: var(--altura-cabecera); /* la cabecera fija no tapa el título al saltar */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--crema);
+  color: var(--texto);
+  font-family: var(--fuente-texto);
+  line-height: 1.6;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 0.5em;
+  font-family: var(--fuente-titulos);
+  line-height: 1.15;
+}
+
+a {
+  color: var(--brasa);
+}
+
+/* Indicador de foco visible para quien navega con teclado */
+:focus-visible {
+  outline: 3px solid var(--brasa);
+  outline-offset: 3px;
+}
+
+.cabecera :focus-visible,
+.hero :focus-visible,
+.pie :focus-visible {
+  outline-color: var(--dorado);
+}
+
+.contenedor {
+  width: min(100% - 2rem, 70rem);
+  margin-inline: auto;
+}
+
+.saltar {
+  position: absolute;
+  left: -999px;
+}
+
+.saltar:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  background: var(--crema);
+}
+
+.boton {
+  display: inline-block;
+  padding: 0.8rem 1.6rem;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  background: var(--brasa);
+  border-radius: 0.5rem;
+  transition: background 0.2s;
+}
+
+.boton:hover {
+  background: var(--brasa-oscura);
+}
+
+.seccion {
+  padding: clamp(3rem, 8vw, 5rem) 0;
+}
+
+.seccion__titulo {
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+}
+
+.seccion__texto {
+  max-width: 40rem;
+  color: var(--texto-apagado);
+}
