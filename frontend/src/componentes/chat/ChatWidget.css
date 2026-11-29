@@ -200,3 +200,85 @@
     width: auto;
   }
 }
+
+/* ---- Paso 5: platos dentro del chat, avisos y errores ---- */
+
+.mensaje--sistema {
+  align-self: center;
+  max-width: 100%;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  color: var(--texto-apagado);
+  text-align: center;
+  background: transparent;
+}
+
+.mensaje__platos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plato-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--crema);
+  border: 1px solid #e7e0d6;
+  border-radius: 0.5rem;
+}
+
+.plato-chat__cabecera {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.plato-chat__precio {
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--brasa);
+}
+
+.plato-chat__alergenos {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--texto-apagado);
+}
+
+.mensaje__aviso {
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: var(--texto-apagado);
+}
+
+.chat__lento {
+  display: block;
+}
+
+.chat__error {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  color: #7f1d1d;
+  background: #fee2e2;
+  border-radius: 0.75rem;
+}
+
+.chat__error p {
+  margin: 0 0 0.5rem;
+}
+
+.chat__reintentar {
+  padding: 0.35rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  background: #7f1d1d;
+  border: 0;
+  border-radius: 0.5rem;
+}

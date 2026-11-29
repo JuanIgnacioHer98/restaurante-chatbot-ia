@@ -1,0 +1,30 @@
+.etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.etiqueta {
+  padding: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.etiqueta--verde {
+  color: #14532d;
+  background: #dcfce7;
+}
+
+.etiqueta--azul {
+  color: #1e3a8a;
+  background: #dbeafe;
+}
+
+.etiqueta--naranja {
+  color: #7c2d12;
+  background: #ffedd5;
+}

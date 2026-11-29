@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useChat } from '../../hooks/useChat.js'
 import Mensaje from './Mensaje.jsx'
+import Esperando from './Esperando.jsx'
 import './ChatWidget.css'
 
 const SUGERENCIAS = ['¿Qué pastas tenéis?', '¿Qué horario tenéis?', 'Quiero algo contundente']
@@ -8,8 +9,9 @@ const MAX_CARACTERES = 500 // el mismo límite que tiene la API
 
 // Componente "controlado": quien lo usa (App) decide si está abierto y recibe el aviso
 // cuando el usuario quiere abrirlo o cerrarlo. Así el botón de la portada también puede abrirlo.
-export default function ChatWidget({ abierto, alCambiar }) {
-  const { mensajes, enviando, enviar } = useChat()
+// "restricciones" son las alergias y la dieta del cliente (en el Paso 6 las elige él).
+export default function ChatWidget({ abierto, alCambiar, restricciones }) {
+  const { mensajes, enviando, error, enviar, reintentar } = useChat(restricciones)
   const [texto, setTexto] = useState('')
 
   // Un "ref" apunta a un elemento real de la página (para enfocarlo o desplazarlo).
@@ -22,11 +24,11 @@ export default function ChatWidget({ abierto, alCambiar }) {
     if (abierto) campoRef.current?.focus()
   }, [abierto])
 
-  // Cada vez que hay un mensaje nuevo, se baja hasta el final de la conversación.
+  // Cada vez que hay algo nuevo, se baja hasta el final de la conversación.
   useEffect(() => {
     const registro = registroRef.current
     if (registro) registro.scrollTop = registro.scrollHeight
-  }, [mensajes, enviando, abierto])
+  }, [mensajes, enviando, error, abierto])
 
   function cerrar() {
     alCambiar(false)
@@ -80,13 +82,23 @@ export default function ChatWidget({ abierto, alCambiar }) {
         <div ref={registroRef} className="chat__registro" role="log" aria-live="polite" aria-label="Conversación">
           <ol className="chat__lista">
             {mensajes.map((mensaje) => (
-              <Mensaje key={mensaje.id} autor={mensaje.autor} texto={mensaje.texto} />
+              <Mensaje
+                key={mensaje.id}
+                autor={mensaje.autor}
+                texto={mensaje.texto}
+                platos={mensaje.platos}
+                aviso={mensaje.aviso}
+              />
             ))}
           </ol>
-          {enviando && (
-            <p className="chat__escribiendo" role="status">
-              El asistente está escribiendo…
-            </p>
+          {enviando && <Esperando />}
+          {error && (
+            <div className="chat__error" role="alert">
+              <p>{error}</p>
+              <button type="button" className="chat__reintentar" onClick={reintentar}>
+                Reintentar
+              </button>
+            </div>
           )}
         </div>
 
