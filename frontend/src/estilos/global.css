@@ -87,12 +87,32 @@ a {
   color: #fff;
   text-decoration: none;
   background: var(--brasa);
+  border: 2px solid transparent;
   border-radius: 0.5rem;
   transition: background 0.2s;
 }
 
 .boton:hover {
   background: var(--brasa-oscura);
+}
+
+/* Cuando .boton es un <button> (no un enlace) hay que quitarle la tipografía por defecto */
+button.boton {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ".boton.boton--secundario" pesa más que ".boton:hover", así que no lo pisa */
+.boton.boton--secundario {
+  color: var(--dorado);
+  background: transparent;
+  border-color: var(--dorado);
+}
+
+.boton.boton--secundario:hover {
+  color: var(--carbon);
+  background: var(--dorado);
 }
 
 .seccion {

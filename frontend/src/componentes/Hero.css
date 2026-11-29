@@ -27,3 +27,9 @@
   font-size: clamp(1.05rem, 2.4vw, 1.25rem);
   color: var(--texto-sobre-oscuro);
 }
+
+.hero__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
