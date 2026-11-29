@@ -1,0 +1,55 @@
+.carta__aviso {
+  padding: 1.25rem;
+  color: var(--texto-apagado);
+}
+
+.carta__aviso--error {
+  max-width: 34rem;
+  color: #7f1d1d;
+  background: #fee2e2;
+  border-radius: 0.75rem;
+}
+
+.carta__aviso--error p {
+  margin-top: 0;
+}
+
+.carta__filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.5rem 0 1rem;
+}
+
+.filtro {
+  padding: 0.45rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--carbon);
+  cursor: pointer;
+  background: #fff;
+  border: 1.5px solid #78716c;
+  border-radius: 999px;
+}
+
+.filtro:hover {
+  border-color: var(--carbon);
+}
+
+.filtro[aria-pressed='true'] {
+  color: var(--crema);
+  background: var(--carbon);
+  border-color: var(--carbon);
+}
+
+.carta__recuento {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: var(--texto-apagado);
+}
+
+.carta__rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+}

@@ -1,4 +1,4 @@
-// Datos fijos del restaurante. En el Paso 3 el horario se leerá de la API.
+// Datos fijos del restaurante (la carta, en cambio, viene de la API).
 export const restaurante = {
   nombre: 'Brasas del Plata',
   lema: 'Cocina argentina a la parrilla',

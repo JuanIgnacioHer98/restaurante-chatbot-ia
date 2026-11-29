@@ -2,6 +2,7 @@
 // que recibe datos (props) y devuelve un trozo de pantalla (JSX).
 import Header from './componentes/Header.jsx'
 import Hero from './componentes/Hero.jsx'
+import Carta from './componentes/Carta.jsx'
 import Footer from './componentes/Footer.jsx'
 import { restaurante } from './datos/restaurante.js'
 
@@ -18,14 +19,7 @@ export default function App() {
           lema={restaurante.lema}
           descripcion={restaurante.descripcion}
         />
-        <section id="carta" className="seccion">
-          <div className="contenedor">
-            <h2 className="seccion__titulo">Nuestra carta</h2>
-            <p className="seccion__texto">
-              Aquí aparecerá la carta, cargada desde la API del asistente.
-            </p>
-          </div>
-        </section>
+        <Carta />
       </main>
       <Footer
         nombre={restaurante.nombre}

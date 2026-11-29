@@ -1,0 +1,76 @@
+.plato {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.25rem;
+  background: #fff;
+  border: 1px solid #e7e0d6;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
+}
+
+.plato__cabecera {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.plato__nombre {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.plato__precio {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--brasa);
+}
+
+.plato__descripcion {
+  margin: 0;
+  color: var(--texto-apagado);
+}
+
+.plato__etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.etiqueta {
+  padding: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.etiqueta--verde {
+  color: #14532d;
+  background: #dcfce7;
+}
+
+.etiqueta--azul {
+  color: #1e3a8a;
+  background: #dbeafe;
+}
+
+.etiqueta--naranja {
+  color: #7c2d12;
+  background: #ffedd5;
+}
+
+.plato__alergenos,
+.plato__detalle {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--texto-apagado);
+}
+
+.plato__detalle {
+  margin-top: auto; /* empuja esta línea al fondo para que las tarjetas queden alineadas */
+}
