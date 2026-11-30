@@ -2,8 +2,9 @@ import './Header.css'
 
 // Los enlaces son datos: el componente los recorre con .map() y crea un <li> por cada uno.
 // React exige una "key" única en cada elemento de una lista para poder actualizarla bien.
+// (El enlace «Inicio» se quitó: el nombre del restaurante, a la izquierda, ya lleva al inicio.)
 const enlaces = [
-  { href: '#inicio', texto: 'Inicio' },
+  { href: '#restricciones', texto: 'Alergias' },
   { href: '#carta', texto: 'Carta' },
   { href: '#horario', texto: 'Horario' },
 ]

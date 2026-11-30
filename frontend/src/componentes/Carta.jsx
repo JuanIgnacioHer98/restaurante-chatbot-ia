@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { useCarta } from '../hooks/useCarta.js'
 import { etiquetaCategoria } from '../datos/categorias.js'
 import PlatoCard from './PlatoCard.jsx'
+import { SIN_RESTRICCIONES, hayRestricciones, resumenRestricciones } from '../datos/restricciones.js'
 import './Carta.css'
 
-export default function Carta() {
-  const { estado, platos, reintentar } = useCarta()
+// "restricciones" son las del cliente: se las pasamos a la API, que devuelve solo los platos compatibles.
+export default function Carta({ restricciones = SIN_RESTRICCIONES }) {
+  const { estado, platos, reintentar } = useCarta(restricciones)
   // useState guarda un dato que, al cambiar, hace que React vuelva a dibujar el componente.
   const [categoria, setCategoria] = useState('todas')
 
@@ -34,7 +36,20 @@ export default function Carta() {
           </div>
         )}
 
-        {estado === 'listo' && (
+        {estado === 'listo' && hayRestricciones(restricciones) && (
+          <p className="carta__filtro-activo">
+            Mostrando solo los platos compatibles con tus restricciones (
+            {resumenRestricciones(restricciones)}). <a href="#restricciones">Cambiar</a>
+          </p>
+        )}
+
+        {estado === 'listo' && platos.length === 0 && (
+          <p className="carta__aviso" role="status">
+            Ningún plato de la carta es compatible con esas restricciones. Prueba a quitar alguna.
+          </p>
+        )}
+
+        {estado === 'listo' && platos.length > 0 && (
           <>
             <div className="carta__filtros" role="group" aria-label="Filtrar por tipo de plato">
               <button

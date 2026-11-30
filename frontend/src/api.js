@@ -1,6 +1,8 @@
 // Todas las llamadas al backend viven aquí. Los componentes no usan fetch directamente:
 // así, si la API cambia, se toca un solo archivo.
 
+import { SIN_RESTRICCIONES } from './datos/restricciones.js'
+
 // Vite sustituye import.meta.env.VITE_API_URL por el valor del archivo .env al compilar.
 const API_URL = (import.meta.env?.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 
@@ -46,9 +48,21 @@ function enviarJson(metodo, ruta, cuerpo, signal) {
   })
 }
 
-// Devuelve la lista de platos. "signal" permite cancelar la petición (ver useCarta).
-export async function obtenerCarta({ signal } = {}) {
-  const datos = await pedir('/carta', { signal })
+// Convierte las restricciones en parámetros de la URL: ?alergenos=gluten&dieta=vegano&precio_max=15
+function parametrosDe(restricciones) {
+  const parametros = new URLSearchParams()
+  for (const alergeno of restricciones.alergenos) parametros.append('alergenos', alergeno)
+  if (restricciones.dieta) parametros.set('dieta', restricciones.dieta)
+  if (restricciones.precio_max !== null) parametros.set('precio_max', String(restricciones.precio_max))
+  const texto = parametros.toString()
+  return texto ? `?${texto}` : ''
+}
+
+// Devuelve los platos compatibles con las restricciones (el FILTRO lo hace el servidor, que es
+// quien conoce los alérgenos de cada plato: la web no repite esa lógica).
+// "signal" permite cancelar la petición (ver useCarta).
+export async function obtenerCarta(restricciones = SIN_RESTRICCIONES, { signal } = {}) {
+  const datos = await pedir(`/carta${parametrosDe(restricciones)}`, { signal })
   return datos.platos
 }
 

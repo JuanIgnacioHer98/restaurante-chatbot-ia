@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { crearSesion, enviarMensaje, ErrorApi } from '../api.js'
+import { SIN_RESTRICCIONES, hayRestricciones, resumenRestricciones } from '../datos/restricciones.js'
 
 const BIENVENIDA = {
   id: 0,
@@ -7,7 +8,19 @@ const BIENVENIDA = {
   texto: '¡Hola! Soy el asistente de Brasas del Plata. Cuéntame qué te apetece y te recomiendo algo de la carta.',
 }
 
-export const SIN_RESTRICCIONES = { alergenos: [], dieta: '', precio_max: null }
+// La conversación con la que empieza el chat. Si el cliente ya indicó restricciones,
+// se le recuerda cuáles tiene en cuenta el asistente.
+function conversacionInicial(restricciones) {
+  const inicial = [BIENVENIDA]
+  if (hayRestricciones(restricciones)) {
+    inicial.push({
+      id: 1,
+      autor: 'sistema',
+      texto: `Tendré en cuenta tus restricciones: ${resumenRestricciones(restricciones)}.`,
+    })
+  }
+  return inicial
+}
 
 // Convierte un fallo técnico en una frase que se le pueda mostrar al cliente.
 function mensajeDeError(error) {
@@ -35,14 +48,15 @@ function mensajeDeError(error) {
 }
 
 // Hook del chat: guarda la conversación y habla con la API.
+// Si cambian las restricciones del cliente NO se cambia nada aquí: App crea un chat nuevo (ver su "key").
 // Devuelve { mensajes, enviando, error, enviar, reintentar }.
 export function useChat(restricciones = SIN_RESTRICCIONES) {
-  const [mensajes, setMensajes] = useState([BIENVENIDA])
+  const [mensajes, setMensajes] = useState(() => conversacionInicial(restricciones))
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
 
   // Los refs guardan valores que NO provocan un nuevo dibujado al cambiar.
-  const siguienteId = useRef(1)
+  const siguienteId = useRef(mensajes.length) // 0 = bienvenida, 1 = aviso de restricciones (si lo hay)
   const sesionId = useRef(null)
   const ultimoMensaje = useRef('')
   // "enviando" (el estado) es una foto del momento en que se dibujó el componente: si se

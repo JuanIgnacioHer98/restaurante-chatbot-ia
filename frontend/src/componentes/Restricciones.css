@@ -1,0 +1,108 @@
+.restricciones {
+  background: #fff;
+  border-block: 1px solid #e7e0d6;
+}
+
+.restricciones__formulario {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+.restricciones__grupo {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid #e7e0d6;
+  border-radius: 0.75rem;
+}
+
+.restricciones__grupo legend,
+.restricciones__etiqueta {
+  padding: 0 0.4rem;
+  font-weight: 700;
+}
+
+.restricciones__etiqueta {
+  display: block;
+  padding: 0;
+  margin-bottom: 0.4rem;
+}
+
+.restricciones__alergenos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.restricciones__dietas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+}
+
+.restricciones__opcion {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+
+.restricciones__opcion input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--brasa);
+}
+
+.restricciones__precio {
+  width: 10rem;
+  padding: 0.55rem 0.8rem;
+  font: inherit;
+  border: 1.5px solid #78716c;
+  border-radius: 0.5rem;
+}
+
+.restricciones__precio[aria-invalid='true'] {
+  border-color: #7f1d1d;
+}
+
+.restricciones__ayuda {
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+  color: var(--texto-apagado);
+}
+
+.restricciones__error {
+  margin: 0.4rem 0 0;
+  font-weight: 600;
+  color: #7f1d1d;
+}
+
+.restricciones__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.boton.boton--contorno {
+  color: var(--carbon);
+  background: transparent;
+  border-color: var(--carbon);
+}
+
+.boton.boton--contorno:hover {
+  color: var(--crema);
+  background: var(--carbon);
+}
+
+.restricciones__pendiente {
+  margin: 0;
+  font-weight: 600;
+  color: var(--brasa-oscura);
+}
+
+.restricciones__confirmacion {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--texto);
+}

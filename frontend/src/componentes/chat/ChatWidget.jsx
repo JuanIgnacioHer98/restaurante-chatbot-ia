@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useChat } from '../../hooks/useChat.js'
+import { SIN_RESTRICCIONES, hayRestricciones, resumenRestricciones } from '../../datos/restricciones.js'
 import Mensaje from './Mensaje.jsx'
 import Esperando from './Esperando.jsx'
 import './ChatWidget.css'
@@ -9,8 +10,8 @@ const MAX_CARACTERES = 500 // el mismo límite que tiene la API
 
 // Componente "controlado": quien lo usa (App) decide si está abierto y recibe el aviso
 // cuando el usuario quiere abrirlo o cerrarlo. Así el botón de la portada también puede abrirlo.
-// "restricciones" son las alergias y la dieta del cliente (en el Paso 6 las elige él).
-export default function ChatWidget({ abierto, alCambiar, restricciones }) {
+// "restricciones" son las alergias y la dieta del cliente (las elige en la sección «Alergias y dieta»).
+export default function ChatWidget({ abierto, alCambiar, restricciones = SIN_RESTRICCIONES }) {
   const { mensajes, enviando, error, enviar, reintentar } = useChat(restricciones)
   const [texto, setTexto] = useState('')
 
@@ -19,9 +20,13 @@ export default function ChatWidget({ abierto, alCambiar, restricciones }) {
   const campoRef = useRef(null)
   const registroRef = useRef(null)
 
-  // Al abrir el chat, el cursor pasa al campo de texto.
+  // Al ABRIR el chat, el cursor pasa al campo de texto. Solo al abrir: si el chat se crea de
+  // nuevo ya abierto (porque el cliente cambió sus restricciones), el foco debe quedarse
+  // donde estaba, no saltar al chat mientras el cliente rellena el formulario.
+  const estabaAbierto = useRef(abierto)
   useEffect(() => {
-    if (abierto) campoRef.current?.focus()
+    if (abierto && !estabaAbierto.current) campoRef.current?.focus()
+    estabaAbierto.current = abierto
   }, [abierto])
 
   // Cada vez que hay algo nuevo, se baja hasta el final de la conversación.
@@ -43,7 +48,8 @@ export default function ChatWidget({ abierto, alCambiar, restricciones }) {
   }
 
   const puedeEnviar = texto.trim().length > 0 && !enviando
-  const soloBienvenida = mensajes.length === 1
+  const soloBienvenida = !mensajes.some((mensaje) => mensaje.autor === 'usuario')
+  const conRestricciones = hayRestricciones(restricciones)
 
   return (
     <>
@@ -77,6 +83,14 @@ export default function ChatWidget({ abierto, alCambiar, restricciones }) {
             <span aria-hidden="true">×</span>
           </button>
         </div>
+
+        <p className="chat__restricciones">
+          {conRestricciones ? `Restricciones: ${resumenRestricciones(restricciones)}. ` : 'Sin restricciones. '}
+          {/* El enlace lleva a la sección del formulario y cierra el chat para que no la tape */}
+          <a href="#restricciones" onClick={() => alCambiar(false)}>
+            {conRestricciones ? 'Cambiar' : 'Indicar mis alergias'}
+          </a>
+        </p>
 
         {/* role="log": los lectores de pantalla leen los mensajes nuevos según llegan */}
         <div ref={registroRef} className="chat__registro" role="log" aria-live="polite" aria-label="Conversación">
