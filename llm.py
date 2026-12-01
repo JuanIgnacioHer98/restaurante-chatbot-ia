@@ -59,7 +59,7 @@ def _responder_con_gemini(mensajes: list[dict]) -> str:
     if not GEMINI_API_KEY or not MODELO_GEMINI:
         raise RuntimeError("Faltan GEMINI_API_KEY o GEMINI_MODEL en el archivo .env")
 
-    cliente = genai.Client(api_key=GEMINI_API_KEY)
+    cliente = _cliente_gemini(genai)
 
     # Gemini separa las instrucciones del sistema del resto de la conversación
     # y llama "model" al rol "assistant".
@@ -79,4 +79,19 @@ def _responder_con_gemini(mensajes: list[dict]) -> str:
             temperature=TEMPERATURA,
         ),
     )
+    # Si Gemini bloquea la respuesta (filtros de seguridad) o viene vacía, .text es None.
+    # Se falla de forma explícita: la API lo convierte en un 503 genérico.
+    if not respuesta.text:
+        raise RuntimeError("Gemini no devolvió texto (respuesta bloqueada o vacía)")
     return respuesta.text
+
+
+_cliente = None
+
+
+def _cliente_gemini(genai):
+    """Crea el cliente una sola vez y lo reutiliza en las siguientes llamadas."""
+    global _cliente
+    if _cliente is None:
+        _cliente = genai.Client(api_key=GEMINI_API_KEY)
+    return _cliente

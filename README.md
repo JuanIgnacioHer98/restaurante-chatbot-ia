@@ -320,7 +320,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-175 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
+182 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
 falsas, así que se ejecutan en un par de segundos y también en CI. Cubren la carta y su
 validador, los detectores de intención, el reconocimiento de platos, los listados y las
 fichas, las sesiones (caducidad, máximo, concurrencia), todos los endpoints de la API
@@ -357,7 +357,7 @@ python scripts/servidor_de_pruebas.py
 $env:API_REAL=1; npm test        # Linux/Mac: API_REAL=1 npm test
 ```
 
-Total: **175 + 80 pruebas**. Los tests de la web se validaron con *mutaciones*: se
+Total: **182 + 80 pruebas**. Los tests de la web se validaron con *mutaciones*: se
 rompe el código a propósito (por ejemplo, quitar el reintento tras un `404` de sesión caducada) y se
 comprueba que algún test falla.
 
@@ -382,7 +382,7 @@ GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
 ├── recomendar.py        # cliente de consola
 ├── indexar.py           # carta → vectores → ChromaDB
 ├── validar_carta.py     # comprobación de coherencia de la carta
-├── tests/               # 175 tests con pytest
+├── tests/               # 182 tests con pytest
 ├── scripts/
 │   └── servidor_de_pruebas.py   # API real sin modelos, para las pruebas de integración
 ├── frontend/            # web (React + Vite)
@@ -399,6 +399,11 @@ GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
 ```
 
 ## Pruebas manuales con el modelo real
+
+`python scripts/probar_modelo.py` lanza 6 preguntas que llegan al modelo configurado en
+el `.env` (Ollama o Gemini) y muestra, para cada una, si el modelo llegó a nombrar un
+plato incompatible con las restricciones antes de que la guardia de salida lo corrigiera,
+y si usó expresiones argentinas. Sirve para comparar proveedores con los mismos casos.
 
 Lo que los tests automáticos no pueden comprobar: cómo responde Qwen con la búsqueda
 real de `bge-m3`.
