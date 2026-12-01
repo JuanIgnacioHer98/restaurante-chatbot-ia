@@ -551,4 +551,3 @@ siguientes mejoras de código.
       vez de ocultarlo
 - [ ] Recordar el último plato mencionado para resolver «¿y esa qué lleva?»
 - [ ] Comparativa más amplia entre modelos (más casos, y una puntuación manual de la redacción)
-- [ ] Sesiones persistentes (Redis)
