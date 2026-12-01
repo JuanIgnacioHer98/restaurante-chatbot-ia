@@ -231,7 +231,7 @@ demasiadas conversaciones activas. Los errores internos no se muestran al client
 
 ## Stack
 
-- **Python 3.10.2 o superior** (recomendado 3.12)
+- **Python 3.12.10 o superior**
 - **FastAPI** + **Uvicorn** para la API
 - **Ollama** con `qwen2.5:7b` (respuestas) y `bge-m3` (embeddings multilingües)
 - **ChromaDB** como base de datos vectorial
@@ -241,7 +241,7 @@ demasiadas conversaciones activas. Los errores internos no se muestran al client
 
 ## Instalación y uso
 
-Requisitos: [Ollama](https://ollama.com), Python 3.10.2 o superior y, para la web,
+Requisitos: [Ollama](https://ollama.com), Python 3.12.10 o superior y, para la web,
 [Node.js](https://nodejs.org) 22 o superior. Con un
 modelo de 7B, una GPU con 8 GB de VRAM va bien; con menos, prueba `qwen2.5:3b`.
 
