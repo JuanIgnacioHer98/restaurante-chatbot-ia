@@ -4,14 +4,23 @@
 
 Asistente que recomienda platos de una carta según la situación del cliente
 («voy con niños», «tengo mucha hambre», «una cena romántica»), respetando sus
-alergias, su dieta y su presupuesto. Funciona por consola y como **API REST**
-(FastAPI), lista para conectarla a una interfaz web.
+alergias, su dieta y su presupuesto. Funciona como **página web** (React) con carta
+filtrable y chat, como **API REST** (FastAPI) y por consola.
 
-> **Estado:** el backend está completo (consola + API + tests). Falta la interfaz
-> web (ver [Próximos pasos](#próximos-pasos)). La carta y el restaurante son
+> **Estado:** backend y web completos, con tests e integración continua. Falta
+> desplegarlo (ver [Próximos pasos](#próximos-pasos)). La carta y el restaurante son
 > **ficticios**.
 
+![Página web del restaurante con la carta](img/web.png)
+
+![Chat de la web recomendando platos](img/chat.png)
+
+<details>
+<summary>Versión de consola</summary>
+
 ![Conversación con el chatbot en consola](img/consola.png)
+
+</details>
 
 ## Qué hace
 
@@ -28,6 +37,9 @@ alergias, su dieta y su presupuesto. Funciona por consola y como **API REST**
 - Devuelve **datos estructurados** (platos con precio y alérgenos) además del texto,
   para poder mostrarlos como tarjetas.
 - Rechaza con amabilidad lo que no tiene que ver con el restaurante.
+- La **web** muestra la carta con filtros por categoría, alergias, dieta y presupuesto,
+  y un chat que usa esas mismas restricciones. Los platos recomendados aparecen como
+  tarjetas con su precio y sus alérgenos.
 - Funciona **100 % en local** (Ollama), sin enviar datos a servicios externos.
 
 ### Ejemplo en consola
@@ -82,11 +94,15 @@ La lógica vive en un único módulo (`servicio.py`) que usan tanto la consola c
 API, de modo que se comportan igual.
 
 ```
-  Consola ─┐
-           ├──►  servicio.py  ──►  ChromaDB + bge-m3   (búsqueda semántica de platos)
-  API REST ┘          │
-                      └────────►  Ollama · Qwen 2.5 7B (redacta la recomendación)
+  Web (React) ──HTTP──►  API REST ─┐
+                                   ├──►  servicio.py  ──►  ChromaDB + bge-m3   (búsqueda de platos)
+  Consola ─────────────────────────┘          │
+                                              └────────►  Ollama · Qwen 2.5 7B (redacta la respuesta)
 ```
+
+La web no contiene lógica de recomendación: solo muestra lo que devuelve la API.
+Los filtros y las reglas de seguridad viven en el servidor, donde el navegador no
+puede saltárselos.
 
 Cada mensaje sigue este orden y se detiene en el primer paso que lo resuelve:
 
@@ -130,6 +146,24 @@ debe volver a indicarlas.
 texto libre sería arriesgado: malinterpretar «yo no tengo problemas con el gluten»
 podría mostrarle gluten a un celíaco. Se cambian con `/restricciones` (consola) o
 `PUT /sesiones/{id}/restricciones` (API), y el historial se reinicia al hacerlo.
+
+**La web, en el navegador.** Decisiones del frontend:
+
+- **Las restricciones (alergias, dieta) solo viven en memoria.** Son datos de salud:
+  no se guardan en `localStorage`, cookies ni URL. Al recargar la página se pierden
+  a propósito.
+- **Todo el texto se pinta como elementos de React**, nunca como HTML. Lo que
+  responda el modelo no puede inyectar código en la página.
+- **Si la sesión caduca (`404`)**, la web crea otra con *las mismas restricciones* y
+  reintenta el mensaje una sola vez. Nunca queda una conversación sin filtros.
+- **Un solo mensaje a la vez:** un `ref` bloquea el doble envío aunque el usuario
+  pulse dos veces antes de que React repinte.
+- **La carga de la carta se cancela** (`AbortController`) si cambian las restricciones antes
+  de que llegue la respuesta, para que una respuesta lenta no pise a una más reciente.
+- **Accesible:** roles ARIA en el registro del chat, foco gestionado al abrir y cerrar
+  la ventana, y uso completo con teclado.
+- **CORS con orígenes explícitos**, nunca `*`: la API solo acepta llamadas desde las
+  webs indicadas en `CORS_ORIGINS`.
 
 **El modelo imita lo que ve.** Con un modelo pequeño aparecieron tres problemas
 reales, y cada uno se resolvió quitando trabajo al modelo o cambiando cómo se le pide:
@@ -188,6 +222,9 @@ El campo `tipo` de la respuesta de `/chat` indica cómo se resolvió el mensaje:
 `recomendacion`, `detalle_plato`, `listado_categoria`, `aclaracion`, `horario`,
 `categoria_excluida` o `fuera_de_tema`.
 
+La API solo acepta peticiones del navegador desde los orígenes de `CORS_ORIGINS`
+(por defecto, `http://localhost:5173`, el servidor de desarrollo de la web).
+
 Códigos de error: `422` datos inválidos (alérgeno desconocido, mensaje vacío o de más
 de 500 caracteres), `404` sesión inexistente o caducada, `503` modelo no disponible o
 demasiadas conversaciones activas. Los errores internos no se muestran al cliente.
@@ -198,12 +235,14 @@ demasiadas conversaciones activas. Los errores internos no se muestran al client
 - **FastAPI** + **Uvicorn** para la API
 - **Ollama** con `qwen2.5:7b` (respuestas) y `bge-m3` (embeddings multilingües)
 - **ChromaDB** como base de datos vectorial
-- **pytest** y **GitHub Actions** para los tests
+- **React 19** + **Vite** (JavaScript) para la web
+- **pytest** (backend), **Vitest** + **Testing Library** (web) y **GitHub Actions**
 - **Gemini** como proveedor alternativo (*experimental, sin validar todavía*)
 
 ## Instalación y uso
 
-Requisitos: [Ollama](https://ollama.com) instalado y Python 3.10.2 o superior. Con un
+Requisitos: [Ollama](https://ollama.com), Python 3.10.2 o superior y, para la web,
+[Node.js](https://nodejs.org) 22 o superior. Con un
 modelo de 7B, una GPU con 8 GB de VRAM va bien; con menos, prueba `qwen2.5:3b`.
 
 ```bash
@@ -247,6 +286,18 @@ y abre `http://127.0.0.1:8000/docs`. La terminal queda ocupada mientras el servi
 está encendido; para apagarlo, `Ctrl + C`. Con `--reload` el servidor se reinicia al
 guardar un archivo y **se pierden las sesiones** (viven en memoria).
 
+**Web** (con la API encendida, en otra terminal):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+y abre `http://localhost:5173`. La web busca la API en `http://localhost:8000`; para
+usar otra dirección, copia `frontend/.env.example` como `frontend/.env.local` y cambia
+`VITE_API_URL`.
+
 ### Variables de entorno (`.env`)
 
 | Variable | Valor por defecto | Para qué |
@@ -257,16 +308,19 @@ guardar un archivo y **se pierden las sesiones** (viven en memoria).
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | vacío | Solo si usas Gemini |
 | `SESION_TTL_MIN` | `30` | Minutos de inactividad antes de que caduque una sesión |
 | `SESIONES_MAX` | `500` | Máximo de conversaciones activas |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Webs autorizadas a llamar a la API, separadas por comas. En producción, la dirección real de la web |
 | `DEBUG` | `0` | Con `1`, muestra las distancias de la búsqueda (para calibrar umbrales) |
 
 ## Tests
+
+**Backend** (pytest):
 
 ```bash
 pip install -r requirements-dev.txt
 pytest
 ```
 
-168 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
+175 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
 falsas, así que se ejecutan en un par de segundos y también en CI. Cubren la carta y su
 validador, los detectores de intención, el reconocimiento de platos, los listados y las
 fichas, las sesiones (caducidad, máximo, concurrencia), todos los endpoints de la API
@@ -282,6 +336,40 @@ de la búsqueda con embeddings reales se evalúa a mano (ver abajo).
 > Con Python 3.10.0 (y posiblemente 3.10.1), pytest 9 falla al arrancar por un bug de
 > esas versiones de Python; usa `pip install "pytest<9"` o actualiza Python.
 
+**Web** (Vitest + Testing Library, desde `frontend/`):
+
+```bash
+npm test
+```
+
+74 pruebas con la API simulada (`fetch` falso): la carta y sus filtros, el chat
+(envío, errores, reintento, recuperación de sesión caducada, doble envío), el panel de
+restricciones y el cliente HTTP. Comprueban también la seguridad: que las restricciones
+no se guarden en el navegador y que el texto del modelo no se interprete como HTML.
+
+Otras 6 pruebas de **integración** conectan la web con la **API real** (con embeddings
+falsos y sin modelo, para no depender de Ollama). Se activan con `API_REAL=1`:
+
+```powershell
+# Terminal 1 (raíz del proyecto)
+python scripts/servidor_de_pruebas.py
+# Terminal 2 (carpeta frontend)
+$env:API_REAL=1; npm test        # Linux/Mac: API_REAL=1 npm test
+```
+
+Total: **175 + 80 pruebas**. Los tests de la web se validaron con *mutaciones*: se
+rompe el código a propósito (por ejemplo, quitar el reintento tras un `404` de sesión caducada) y se
+comprueba que algún test falla.
+
+### Integración continua
+
+GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
+
+1. **`backend`**: `pytest`.
+2. **`web`**: `npm ci`, lint, pruebas y `build` de producción.
+3. **`integracion`**: arranca la API de pruebas y ejecuta las 80 pruebas de la web
+   contra ella. Solo empieza si las dos anteriores pasan.
+
 ## Estructura
 
 ```
@@ -294,8 +382,17 @@ de la búsqueda con embeddings reales se evalúa a mano (ver abajo).
 ├── recomendar.py        # cliente de consola
 ├── indexar.py           # carta → vectores → ChromaDB
 ├── validar_carta.py     # comprobación de coherencia de la carta
-├── tests/               # 168 tests con pytest
-├── .github/workflows/   # integración continua
+├── tests/               # 175 tests con pytest
+├── scripts/
+│   └── servidor_de_pruebas.py   # API real sin modelos, para las pruebas de integración
+├── frontend/            # web (React + Vite)
+│   └── src/
+│       ├── componentes/ # cabecera, carta, tarjetas, restricciones y chat/
+│       ├── hooks/       # useCarta (carga y filtros) y useChat (sesión y mensajes)
+│       ├── datos/       # textos y constantes del restaurante
+│       ├── pruebas/     # 80 pruebas con Vitest
+│       └── api.js       # único módulo que habla con la API
+├── .github/workflows/   # integración continua (3 tareas)
 ├── requirements.txt
 ├── requirements-dev.txt
 └── .env.example
@@ -326,7 +423,12 @@ real de `bge-m3`.
 - **Las sesiones viven en memoria:** se pierden al reiniciar el servidor y no se
   comparten entre varios procesos. Para producción harían falta Redis o una base de datos.
 - **No hay autenticación ni límite de peticiones.** Una demo pública necesitaría ambos.
-- **CORS sin configurar:** hará falta al conectar la interfaz web.
+- **CORS depende de la configuración:** si despliegas la web en otra dirección, hay que
+  añadirla a `CORS_ORIGINS` o el navegador bloqueará las llamadas.
+- **Las restricciones se pierden al recargar la web.** Es intencionado (son datos de
+  salud), pero obliga al cliente a indicarlas de nuevo.
+- **La web no se ha probado en navegadores reales ni en móvil con herramientas
+  automáticas;** las pruebas usan jsdom, que no calcula estilos ni diseño.
 - **No se resuelven referencias** como «¿y qué lleva esa?»: el código no sabe a qué
   plato se refiere y lo pasa al modelo, que puede fallar.
 - **Las restricciones no se deducen del texto:** si el cliente dice «mi amigo es
@@ -345,7 +447,8 @@ real de `bge-m3`.
 - [x] Respuestas estructuradas: texto + platos recomendados con precio y alérgenos
 - [x] Guardia de salida contra platos incompatibles
 - [x] Tests automáticos e integración continua
-- [ ] Interfaz web con widget de chat y tarjetas de platos
+- [x] Interfaz web con carta filtrable, widget de chat y tarjetas de platos
+- [x] Pruebas de la web y de integración con la API real
 - [ ] Autenticación y límite de uso para una demo pública
 - [ ] Despliegue con Docker y demo en línea
 - [ ] Mesas con restricciones mixtas: etiquetar la compatibilidad de cada plato en
