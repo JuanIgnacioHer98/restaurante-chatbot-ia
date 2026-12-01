@@ -7,13 +7,15 @@ Asistente que recomienda platos de una carta según la situación del cliente
 alergias, su dieta y su presupuesto. Funciona como **página web** (React) con carta
 filtrable y chat, como **API REST** (FastAPI) y por consola.
 
-> **Estado:** backend y web completos, con tests e integración continua. Falta
-> desplegarlo (ver [Próximos pasos](#próximos-pasos)). La carta y el restaurante son
-> **ficticios**.
+> **Proyecto de portfolio, pensado para ejecutarse en local** (con Ollama, sin servicios
+> de pago ni claves). Backend, web y tests están completos, con integración continua. No
+> hay demo en línea a propósito. La carta y el restaurante son **ficticios**.
 
 ![Página web del restaurante con la carta](img/web.png)
 
 ![Chat de la web recomendando platos](img/chat.png)
+
+![Demostración: la web con alergia al gluten y una recomendación del chat](img/demo.gif)
 
 <details>
 <summary>Versión de consola</summary>
@@ -21,6 +23,23 @@ filtrable y chat, como **API REST** (FastAPI) y por consola.
 ![Conversación con el chatbot en consola](img/consola.png)
 
 </details>
+
+## Qué demuestra este proyecto
+
+- **Una aplicación de IA que no se fía del modelo.** Los datos críticos (alérgenos,
+  precios, horario) los resuelve el código, y una guardia descarta cualquier respuesta
+  del modelo que nombre un plato incompatible. [Cómo y por qué](#decisiones-de-diseño).
+- **RAG real con un modelo local pequeño** (Qwen 2.5 7B + bge-m3 + ChromaDB), con umbrales
+  de relevancia calibrados con mediciones y no a ojo.
+- **Un backend con criterio de producción:** API FastAPI, sesiones con caducidad, CORS
+  explícito, límites de uso, errores que no filtran detalles internos.
+- **Una web React con varios archivos:** componentes, hooks propios, accesibilidad,
+  y sin guardar datos de salud en el navegador.
+- **Pruebas que se comprueban a sí mismas:** 236 tests de backend y 83 de la web, validados
+  rompiendo el código a propósito (*mutation testing* manual), y un CI con tres tareas
+  que ejecuta la web contra la API real.
+- **Revisión de la salida de los modelos con datos reales:** las respuestas de Qwen y de
+  Gemini revelaron fallos que los tests no veían, y quedaron como tests.
 
 ## Qué hace
 
@@ -93,11 +112,13 @@ pastas contienen gluten, sin llamar al modelo.
 La lógica vive en un único módulo (`servicio.py`) que usan tanto la consola como la
 API, de modo que se comportan igual.
 
-```
-  Web (React) ──HTTP──►  API REST ─┐
-                                   ├──►  servicio.py  ──►  ChromaDB + bge-m3   (búsqueda de platos)
-  Consola ─────────────────────────┘          │
-                                              └────────►  Ollama · Qwen 2.5 7B (redacta la respuesta)
+```mermaid
+flowchart LR
+    W["Web (React)"] -- HTTP --> A["API REST (FastAPI)"]
+    A --> S["servicio.py"]
+    C["Consola"] --> S
+    S --> V[("ChromaDB + bge-m3<br/>búsqueda de platos")]
+    S --> M["Qwen 2.5 7B (Ollama)<br/>o Gemini<br/>redacta la respuesta"]
 ```
 
 La web no contiene lógica de recomendación: solo muestra lo que devuelve la API.
@@ -147,8 +168,8 @@ La guardia **falla hacia el lado seguro**: si descarta una frase correcta (por e
 «la milanesa no te conviene porque lleva gluten»), el cliente recibe una lista segura,
 nunca un plato peligroso.
 
-**Límites de uso, para poder abrir la demo al público.** Un modelo de pago (o la cuota
-gratuita de Gemini) no puede quedar a merced de cualquiera. Hay cuatro protecciones, todas
+**Límites de uso, por si algún día se publica.** Un modelo de pago (o la cuota gratuita de
+Gemini) no puede quedar a merced de cualquiera. Hay cuatro protecciones, todas
 configurables y desactivables con `0`:
 
 - **Por IP:** máximo de mensajes por minuto y de conversaciones nuevas por hora. Se
@@ -327,6 +348,20 @@ y abre `http://localhost:5173`. La web busca la API en `http://localhost:8000`; 
 usar otra dirección, copia `frontend/.env.example` como `frontend/.env.local` y cambia
 `VITE_API_URL`.
 
+### Ver la web sin instalar Ollama
+
+Para curiosear sin descargar modelos, `scripts/servidor_de_pruebas.py` arranca la API
+con embeddings falsos y el modelo apagado:
+
+```bash
+python scripts/servidor_de_pruebas.py     # terminal 1
+cd frontend && npm install && npm run dev # terminal 2
+```
+
+Funcionan la carta con todos sus filtros, el horario, las fichas de plato y los listados
+por categoría, porque los resuelve el código. Las **recomendaciones libres necesitan
+Ollama**: aquí responden que no son del tema, porque los vectores son falsos.
+
 ### Variables de entorno (`.env`)
 
 | Variable | Valor por defecto | Para qué |
@@ -452,6 +487,24 @@ real de `bge-m3`.
 | Con `gluten`: «¿qué pastas tienen?» | Código | Explica que no son compatibles |
 | Sin restricciones: «¿qué pastas tienen?» | Código (listado) | Ñoquis, raviolis y canelones |
 
+## Comparativa Qwen 2.5 7B y Gemini
+
+Con `scripts/probar_modelo.py` se lanzaron las mismas 6 preguntas a Qwen 2.5 7B (local) y a
+Gemini 3.5 Flash-Lite (API). **Muestra pequeña: orienta, no demuestra.**
+
+| | Qwen 2.5 7B (local) | Gemini 3.5 Flash-Lite |
+|---|---|---|
+| Platos incompatibles nombrados | 0 de 6 | 0 de 6 |
+| Respuestas corregidas por la guardia | 0 | 0 |
+| Expresiones argentinas | 0 | 0 |
+| Redacción | Correcta, con tropiezos («¿Te apetecen algo más?», frases sin verbo) | Natural y fluida, algo efusiva |
+| Fidelidad a la carta | Buena | Buena: lo que afirma de cada plato coincide con `carta.json` |
+| Coste | Gratis, necesita GPU | Cuota gratuita limitada |
+
+Lo más útil salió de revisar las respuestas, no de las cifras: los dos modelos provocaron
+tarjetas de platos que no habían recomendado, y ambos nombraron «patatas fritas» sin que la
+guardia lo reconociera. Ambos fallos eran del código, ya están corregidos y tienen sus tests.
+
 ## Limitaciones conocidas
 
 - **La redacción del modelo de 7B es irregular:** a veces abre con un «Hola!» que no
@@ -462,7 +515,7 @@ real de `bge-m3`.
 - **No hay autenticación.** Los límites de uso son por IP: varias personas tras la misma
   red comparten cuota, y quien cambie de IP obtiene una nueva. Con varios procesos del
   servidor, cada uno llevaría su propia cuenta (haría falta Redis).
-- **CORS depende de la configuración:** si despliegas la web en otra dirección, hay que
+- **CORS depende de la configuración:** si publicas la web en otra dirección, hay que
   añadirla a `CORS_ORIGINS` o el navegador bloqueará las llamadas.
 - **Las restricciones se pierden al recargar la web.** Es intencionado (son datos de
   salud), pero obliga al cliente a indicarlas de nuevo.
@@ -480,7 +533,11 @@ real de `bge-m3`.
 - **Los umbrales de relevancia están calibrados** para `bge-m3` y el texto indexado actual.
 - Los datos de alérgenos de la carta son ficticios: **no sirven como información real**.
 
-## Próximos pasos
+## Hecho y por hacer
+
+No está previsto desplegarlo: es un proyecto para ejecutar en local. Estas serían las
+siguientes mejoras de código.
+
 
 - [x] API con FastAPI: sesiones, historial por conversación y `POST /chat`
 - [x] Respuestas estructuradas: texto + platos recomendados con precio y alérgenos
@@ -489,10 +546,9 @@ real de `bge-m3`.
 - [x] Interfaz web con carta filtrable, widget de chat y tarjetas de platos
 - [x] Pruebas de la web y de integración con la API real
 - [x] Límites de uso (por IP, por conversación y cupo diario del modelo)
-- [ ] Autenticación, si la demo deja de ser pública
-- [ ] Despliegue con Docker y demo en línea
+- [x] Primera comparativa de calidad entre Qwen 7B local y Gemini
 - [ ] Mesas con restricciones mixtas: etiquetar la compatibilidad de cada plato en
       vez de ocultarlo
 - [ ] Recordar el último plato mencionado para resolver «¿y esa qué lleva?»
-- [ ] Comparativa de calidad entre Qwen 7B local y Gemini
+- [ ] Comparativa más amplia entre modelos (más casos, y una puntuación manual de la redacción)
 - [ ] Sesiones persistentes (Redis)
