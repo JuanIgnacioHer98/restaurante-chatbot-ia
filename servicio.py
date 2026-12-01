@@ -293,7 +293,80 @@ def platos_mencionados(carta: dict, texto: str) -> list[dict]:
         if peso(coincidentes - explicados) >= UMBRAL_MENCION:
             aceptados.append((min(secuencia.index(t) for t in coincidentes), plato))
             explicados |= coincidentes
+
+    # Un plato dicho por su nombre completo ("Patatas fritas") se reconoce siempre, aunque
+    # sus palabras las compartan otros platos y por eso pesen poco. Solo si no forma parte
+    # de otro plato ya reconocido ("milanesa de ternera con patatas fritas").
+    ya = {plato["id"] for _, plato in aceptados}
+    for plato in sorted(carta["platos"], key=lambda p: -len(tokens_plato[p["id"]])):
+        nombre = _secuencia_tokens(re.sub(r"\([^)]*\)", "", plato["nombre"]))
+        if plato["id"] in ya or not tokens_plato[plato["id"]] - explicados:
+            continue
+        posicion = _posicion_de(nombre, secuencia)
+        if posicion is not None:
+            aceptados.append((posicion, plato))
+            explicados |= tokens_plato[plato["id"]]
     return [plato for _, plato in sorted(aceptados, key=lambda x: x[0])]
+
+
+def _posicion_de(nombre: list[str], secuencia: list[str]) -> int | None:
+    """Posición donde la lista de palabras `nombre` aparece seguida y completa, o None."""
+    n = len(nombre)
+    for i in range(len(secuencia) - n + 1):
+        if secuencia[i:i + n] == nombre:
+            return i
+    return None
+
+
+def platos_recomendados(carta: dict, texto: str) -> list[dict]:
+    """
+    Los platos que el texto RECOMIENDA, para mostrarlos como tarjetas. Es más estricto que
+    `platos_mencionados` (que es el que vigila al modelo y prefiere pasarse de cauto):
+    un plato nombrado solo a medias, con palabras que ya explica la descripción de otro
+    plato recomendado, no es una recomendación.
+
+    Ejemplo: «la tabla de embutidos, con salami, jamón cocido y queso curado» menciona
+    «jamón» y «queso», pero no recomienda la empanada de jamón y queso.
+    Los platos nombrados por su nombre completo siempre cuentan.
+    """
+    mencionados = platos_mencionados(carta, texto)
+    secuencia = _secuencia_tokens(texto)
+    tokens_texto = set(secuencia)
+
+    def tokens_nombre(plato):
+        return _secuencia_tokens(re.sub(r"\([^)]*\)", "", plato["nombre"]))
+
+    completos = {p["id"] for p in mencionados if _posicion_de(tokens_nombre(p), secuencia) is not None}
+
+    def tokens_de_la_ficha(plato):
+        return _tokens(plato["descripcion"] + " " + " ".join(plato["ingredientes"]))
+
+    recomendados = []
+    for plato in mencionados:
+        if plato["id"] in completos:
+            recomendados.append(plato)
+            continue
+        propios = set(tokens_nombre(plato)) & tokens_texto
+        explicado = any(
+            propios <= tokens_de_la_ficha(otro)
+            for otro in mencionados
+            if otro["id"] != plato["id"] and not (propios <= set(tokens_nombre(otro)))
+        )
+        if not explicado:
+            recomendados.append(plato)
+    return recomendados
+
+
+# El modelo a veces añade su propio recordatorio de alérgenos; ya lo añade el código.
+_AVISO_DEL_MODELO = re.compile(r"confirm\w*.*al[eé]rgen|al[eé]rgen.*confirm|alergia.*personal", re.IGNORECASE)
+
+
+def quitar_avisos_de_alergenos(texto: str) -> str:
+    """Quita del texto del modelo las frases que solo piden confirmar los alérgenos, para que
+    el aviso fijo que añade el código no salga duplicado. Si no quedara nada, deja el texto."""
+    frases = re.split(r"(?<=[.!?])\s+", texto.strip())
+    quedan = [f for f in frases if not _AVISO_DEL_MODELO.search(f)]
+    return " ".join(quedan) if quedan else texto
 
 
 def formatear_precio(precio: float) -> str:
@@ -566,12 +639,15 @@ class Asistente:
         mencionados = platos_mencionados(self.carta, texto)
         incumplen = [p for p in mencionados if not cumple_perfil(p, perfil)]
         corregida = bool(incumplen)
+        tarjetas = platos_recomendados(self.carta, texto)
         if corregida:
             logger.warning(
                 "Respuesta del modelo descartada: menciona %s", [p["id"] for p in incumplen]
             )
             texto = respuesta_segura(seleccion.platos)
-            mencionados = seleccion.platos[:3]
+            tarjetas = seleccion.platos[:3]
+        else:
+            texto = quitar_avisos_de_alergenos(texto)
 
         # Lo que no se puede ofrecer lo dice el código, no el modelo.
         if exclusion:
@@ -584,7 +660,7 @@ class Asistente:
         return Respuesta(
             "recomendacion",
             texto,
-            platos=mencionados,  # solo los que el texto menciona: son las tarjetas de la web
+            platos=tarjetas,  # solo los que el texto recomienda: son las tarjetas de la web
             categorias_excluidas=list(seleccion.excluidas),
             aviso_alergenos=aviso,
             corregida=corregida,

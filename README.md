@@ -133,6 +133,16 @@ los alérgenos, los precios, los horarios y los listados nunca los escribe el mo
    respuesta si alguno no cumple las restricciones.
 4. *Siempre:* el aviso de «confirma los alérgenos con el personal» lo añade el código.
 
+**Las tarjetas son más estrictas que la guardia.** Al revisar respuestas reales de Gemini
+y de Qwen aparecieron tarjetas de platos que el bot no había recomendado: al describir la
+tabla de embutidos con «jamón cocido y queso curado», la guardia reconocía también la
+empanada de jamón y queso. Para la seguridad eso es correcto (prefiere pasarse de
+cauta), pero para el cliente es confuso. Por eso la guardia y las tarjetas usan
+funciones distintas: la guardia vigila todo lo que el texto *podría* nombrar, y las
+tarjetas muestran solo lo que *recomienda*, sin los platos que solo aparecen como
+ingredientes de otro. Un plato dicho por su nombre completo se reconoce siempre. Las
+respuestas reales quedaron como tests (`tests/test_salida_real.py`).
+
 La guardia **falla hacia el lado seguro**: si descarta una frase correcta (por ejemplo,
 «la milanesa no te conviene porque lleva gluten»), el cliente recibe una lista segura,
 nunca un plato peligroso.
@@ -231,7 +241,7 @@ demasiadas conversaciones activas. Los errores internos no se muestran al client
 
 ## Stack
 
-- **Python 3.12.10 o superior**
+- **Python 3.12 o superior**
 - **FastAPI** + **Uvicorn** para la API
 - **Ollama** con `qwen2.5:7b` (respuestas) y `bge-m3` (embeddings multilingües)
 - **ChromaDB** como base de datos vectorial
@@ -241,7 +251,7 @@ demasiadas conversaciones activas. Los errores internos no se muestran al client
 
 ## Instalación y uso
 
-Requisitos: [Ollama](https://ollama.com), Python 3.12.10 o superior y, para la web,
+Requisitos: [Ollama](https://ollama.com), Python 3.12 o superior y, para la web,
 [Node.js](https://nodejs.org) 22 o superior. Con un
 modelo de 7B, una GPU con 8 GB de VRAM va bien; con menos, prueba `qwen2.5:3b`.
 
@@ -320,7 +330,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-182 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
+217 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
 falsas, así que se ejecutan en un par de segundos y también en CI. Cubren la carta y su
 validador, los detectores de intención, el reconocimiento de platos, los listados y las
 fichas, las sesiones (caducidad, máximo, concurrencia), todos los endpoints de la API
@@ -332,9 +342,6 @@ texto que recibe el cliente contienen un plato con ese alérgeno.
 
 Los tests validan la **lógica** del proyecto; la calidad de la redacción del modelo y
 de la búsqueda con embeddings reales se evalúa a mano (ver abajo).
-
-> Con Python 3.10.0 (y posiblemente 3.10.1), pytest 9 falla al arrancar por un bug de
-> esas versiones de Python; usa `pip install "pytest<9"` o actualiza Python.
 
 **Web** (Vitest + Testing Library, desde `frontend/`):
 
@@ -357,7 +364,7 @@ python scripts/servidor_de_pruebas.py
 $env:API_REAL=1; npm test        # Linux/Mac: API_REAL=1 npm test
 ```
 
-Total: **182 + 80 pruebas**. Los tests de la web se validaron con *mutaciones*: se
+Total: **217 + 80 pruebas**. Los tests de la web se validaron con *mutaciones*: se
 rompe el código a propósito (por ejemplo, quitar el reintento tras un `404` de sesión caducada) y se
 comprueba que algún test falla.
 
@@ -382,7 +389,7 @@ GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
 ├── recomendar.py        # cliente de consola
 ├── indexar.py           # carta → vectores → ChromaDB
 ├── validar_carta.py     # comprobación de coherencia de la carta
-├── tests/               # 182 tests con pytest
+├── tests/               # 217 tests con pytest
 ├── scripts/
 │   └── servidor_de_pruebas.py   # API real sin modelos, para las pruebas de integración
 ├── frontend/            # web (React + Vite)
