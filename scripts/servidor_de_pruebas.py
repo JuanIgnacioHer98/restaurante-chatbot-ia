@@ -18,6 +18,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Sin límites de uso: las pruebas de la web envían muchos mensajes seguidos desde la misma IP.
+# Debe ir ANTES de importar el proyecto (config lee estas variables al importarse).
+os.environ.update(LIMITE_CHAT_POR_MIN="0", LIMITE_SESIONES_POR_HORA="0", MENSAJES_POR_SESION="0",
+                  CUPO_MODELO_DIARIO="0", CONFIAR_EN_PROXY="0")
+
 # Permite ejecutar este archivo desde cualquier carpeta: la raíz del proyecto debe estar en el path.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

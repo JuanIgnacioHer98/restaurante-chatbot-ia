@@ -31,6 +31,10 @@ function mensajeDeError(error) {
         'El asistente no está disponible ahora mismo. Inténtalo de nuevo en unos segundos.'
       )
     }
+    if (error.estado === 429) {
+      // Límite de uso: el servidor explica cuál (demasiado rápido, conversación llena...).
+      return error.detalle ?? 'Estás enviando mensajes demasiado rápido. Espera unos segundos e inténtalo de nuevo.'
+    }
     if (error.estado === 422) {
       return 'No he podido procesar ese mensaje. Prueba a escribirlo de otra forma.'
     }

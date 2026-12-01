@@ -8,8 +8,10 @@ a estas dos funciones, así cambiar de Ollama a Gemini no afecta a nada más.
 """
 import ollama
 
+from limites import CupoDiario
 from config import (
     CONTEXTO_TOKENS,
+    CUPO_MODELO_DIARIO,
     GEMINI_API_KEY,
     MODELO_EMBEDDINGS,
     MODELO_GEMINI,
@@ -17,6 +19,10 @@ from config import (
     PROVEEDOR_LLM,
     TEMPERATURA,
 )
+
+
+# Máximo de llamadas al modelo de chat al día, entre todos los clientes (0 = sin límite).
+cupo = CupoDiario(CUPO_MODELO_DIARIO)
 
 
 def obtener_embeddings(textos: list[str]) -> list[list[float]]:
@@ -35,6 +41,7 @@ def generar_respuesta(mensajes: list[dict]) -> str:
     Recibe una lista de mensajes [{"role": "system"|"user"|"assistant",
     "content": "..."}] y devuelve el texto de la respuesta.
     """
+    cupo.consumir()  # lanza CupoAgotado si hoy ya no quedan llamadas
     if PROVEEDOR_LLM == "gemini":
         return _responder_con_gemini(mensajes)
     return _responder_con_ollama(mensajes)

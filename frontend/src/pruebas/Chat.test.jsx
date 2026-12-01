@@ -278,6 +278,43 @@ describe('Errores', () => {
     await screen.findByText(/error inesperado/)
   })
 
+  it('429: muestra el motivo del límite y Reintentar vuelve a pedirlo sin duplicar el mensaje', async () => {
+    silenciar()
+    const api = simular({
+      sesiones: [sesionOk()],
+      chat: [fallo(429, 'Estás enviando mensajes demasiado rápido. Espera unos segundos e inténtalo de nuevo.'), chatOk('Ya puedo')],
+    })
+    const usuario = preparar()
+    await enviar(usuario, 'hola')
+    expect(await screen.findByRole('alert')).toHaveTextContent('demasiado rápido')
+    await usuario.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await screen.findByText('Ya puedo')
+    expect(textos('usuario')).toEqual(['hola'])
+    expect(rutas(api)).toEqual(['/sesiones', '/chat', '/chat'])
+  })
+
+  it('429 sin texto del servidor: usa un mensaje propio', async () => {
+    silenciar()
+    simular({ sesiones: [sesionOk()], chat: [fallo(429)] })
+    const usuario = preparar()
+    await enviar(usuario, 'hola')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Espera unos segundos')
+  })
+
+  it('429 al crear la conversación: se avisa y Reintentar la crea de nuevo', async () => {
+    silenciar()
+    const api = simular({
+      sesiones: [fallo(429, 'Has iniciado demasiadas conversaciones seguidas. Espera un poco e inténtalo de nuevo.'), sesionOk()],
+      chat: [chatOk('Listo')],
+    })
+    const usuario = preparar()
+    await enviar(usuario, 'hola')
+    expect(await screen.findByRole('alert')).toHaveTextContent('demasiadas conversaciones')
+    await usuario.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await screen.findByText('Listo')
+    expect(rutas(api)).toEqual(['/sesiones', '/sesiones', '/chat'])
+  })
+
   it('si falla la creación de la sesión, Reintentar la vuelve a crear', async () => {
     silenciar()
     const api = simular({ sesiones: [fallo(503, 'Hay demasiadas conversaciones activas. Inténtalo de nuevo en unos minutos.'), sesionOk()], chat: [chatOk('Listo')] })

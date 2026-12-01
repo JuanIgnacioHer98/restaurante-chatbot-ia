@@ -21,6 +21,15 @@ NOMBRE_COLECCION = "carta"
 SESION_TTL_MIN = int(os.getenv("SESION_TTL_MIN", "30"))   # minutos de inactividad antes de caducar
 SESIONES_MAX = int(os.getenv("SESIONES_MAX", "500"))      # máximo de conversaciones activas
 
+# --- Límites de uso (0 = sin límite) ---
+LIMITE_CHAT_POR_MIN = int(os.getenv("LIMITE_CHAT_POR_MIN", "12"))               # mensajes por minuto y por IP
+LIMITE_SESIONES_POR_HORA = int(os.getenv("LIMITE_SESIONES_POR_HORA", "20"))     # conversaciones nuevas por hora y por IP
+MENSAJES_POR_SESION = int(os.getenv("MENSAJES_POR_SESION", "40"))               # mensajes en una misma conversación
+CUPO_MODELO_DIARIO = int(os.getenv("CUPO_MODELO_DIARIO", "0"))                  # llamadas al modelo al día, entre todos
+# Solo si la API está detrás de un proxy de confianza (Railway, Render, nginx...): entonces
+# la IP real del cliente viene en la cabecera X-Forwarded-For. Si no, se podría falsificar.
+CONFIAR_EN_PROXY = os.getenv("CONFIAR_EN_PROXY", "0") == "1"
+
 # --- Modelos ---
 # "ollama" (local) o "gemini" (API). Se cambia desde el .env sin tocar código.
 PROVEEDOR_LLM = os.getenv("LLM_PROVIDER", "ollama")

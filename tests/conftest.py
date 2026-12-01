@@ -10,7 +10,15 @@ sesiones, API). La calidad de la redacción de Qwen o de la búsqueda con bge-m3
 no se puede automatizar así: se evalúa a mano.
 """
 import hashlib
+import os
 import re
+
+# Los tests no dependen del .env de quien los ejecute: sin límites de uso por defecto
+# (los tests de límites los activan donde hacen falta). Debe ir ANTES de importar config.
+os.environ.update(
+    LIMITE_CHAT_POR_MIN="0", LIMITE_SESIONES_POR_HORA="0", MENSAJES_POR_SESION="0",
+    CUPO_MODELO_DIARIO="0", CONFIAR_EN_PROXY="0", LLM_PROVIDER="ollama",
+)
 
 import pytest
 from fastapi.testclient import TestClient

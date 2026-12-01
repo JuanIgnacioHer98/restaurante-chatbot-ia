@@ -147,6 +147,24 @@ La guardia **falla hacia el lado seguro**: si descarta una frase correcta (por e
 «la milanesa no te conviene porque lleva gluten»), el cliente recibe una lista segura,
 nunca un plato peligroso.
 
+**Límites de uso, para poder abrir la demo al público.** Un modelo de pago (o la cuota
+gratuita de Gemini) no puede quedar a merced de cualquiera. Hay cuatro protecciones, todas
+configurables y desactivables con `0`:
+
+- **Por IP:** máximo de mensajes por minuto y de conversaciones nuevas por hora. Se
+  comprueba *antes* de buscar la sesión, así que también frena las peticiones con sesiones
+  inventadas. Responde `429` con `Retry-After`.
+- **Por conversación:** máximo de mensajes. Un mensaje que falla (modelo caído) no gasta
+  ninguno.
+- **Cupo diario global de llamadas al modelo** (`CUPO_MODELO_DIARIO`): al agotarse, el
+  asistente avisa de que ha llegado a su límite de hoy y **la carta, el horario y las
+  fichas de plato siguen funcionando**, porque no usan el modelo.
+- **IP real tras un proxy:** solo si `CONFIAR_EN_PROXY=1` se lee `X-Forwarded-For`, y se
+  usa la *última* entrada, la que añadió el proxy. Las anteriores las escribe el cliente
+  y se pueden falsificar; sin proxy de confianza se ignora la cabecera entera.
+
+Los contadores viven en memoria, igual que las sesiones.
+
 **Una sesión caducada nunca se recrea en silencio.** Si la sesión no existe, la API
 devuelve `404` en lugar de crear una nueva: una sesión nueva no tendría las
 restricciones del cliente y podría ofrecerle platos con sus alérgenos. El cliente
@@ -236,8 +254,9 @@ La API solo acepta peticiones del navegador desde los orígenes de `CORS_ORIGINS
 (por defecto, `http://localhost:5173`, el servidor de desarrollo de la web).
 
 Códigos de error: `422` datos inválidos (alérgeno desconocido, mensaje vacío o de más
-de 500 caracteres), `404` sesión inexistente o caducada, `503` modelo no disponible o
-demasiadas conversaciones activas. Los errores internos no se muestran al cliente.
+de 500 caracteres), `404` sesión inexistente o caducada, `429` límite de uso superado (con la cabecera
+`Retry-After`), `503` modelo no disponible, cupo diario agotado o demasiadas conversaciones
+activas. Los errores internos no se muestran al cliente.
 
 ## Stack
 
@@ -318,6 +337,11 @@ usar otra dirección, copia `frontend/.env.example` como `frontend/.env.local` y
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | vacío | Solo si usas Gemini |
 | `SESION_TTL_MIN` | `30` | Minutos de inactividad antes de que caduque una sesión |
 | `SESIONES_MAX` | `500` | Máximo de conversaciones activas |
+| `LIMITE_CHAT_POR_MIN` | `12` | Mensajes por minuto y por IP (`0` = sin límite) |
+| `LIMITE_SESIONES_POR_HORA` | `20` | Conversaciones nuevas por hora y por IP |
+| `MENSAJES_POR_SESION` | `40` | Máximo de mensajes en una misma conversación |
+| `CUPO_MODELO_DIARIO` | `0` | Llamadas al modelo al día entre todos los clientes. Con la cuota gratuita de Gemini, pon un valor por debajo de la cuota (por ejemplo, `15`) |
+| `CONFIAR_EN_PROXY` | `0` | Pon `1` solo si la API está detrás de un proxy de confianza (Railway, Render, nginx...) |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Webs autorizadas a llamar a la API, separadas por comas. En producción, la dirección real de la web |
 | `DEBUG` | `0` | Con `1`, muestra las distancias de la búsqueda (para calibrar umbrales) |
 
@@ -330,7 +354,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-217 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
+236 tests que **no necesitan Ollama ni internet**: sustituyen los modelos por versiones
 falsas, así que se ejecutan en un par de segundos y también en CI. Cubren la carta y su
 validador, los detectores de intención, el reconocimiento de platos, los listados y las
 fichas, las sesiones (caducidad, máximo, concurrencia), todos los endpoints de la API
@@ -349,8 +373,8 @@ de la búsqueda con embeddings reales se evalúa a mano (ver abajo).
 npm test
 ```
 
-74 pruebas con la API simulada (`fetch` falso): la carta y sus filtros, el chat
-(envío, errores, reintento, recuperación de sesión caducada, doble envío), el panel de
+77 pruebas con la API simulada (`fetch` falso): la carta y sus filtros, el chat
+(envío, errores y límites de uso, reintento, recuperación de sesión caducada, doble envío), el panel de
 restricciones y el cliente HTTP. Comprueban también la seguridad: que las restricciones
 no se guarden en el navegador y que el texto del modelo no se interprete como HTML.
 
@@ -364,7 +388,7 @@ python scripts/servidor_de_pruebas.py
 $env:API_REAL=1; npm test        # Linux/Mac: API_REAL=1 npm test
 ```
 
-Total: **217 + 80 pruebas**. Los tests de la web se validaron con *mutaciones*: se
+Total: **236 + 83 pruebas**. Los tests de la web se validaron con *mutaciones*: se
 rompe el código a propósito (por ejemplo, quitar el reintento tras un `404` de sesión caducada) y se
 comprueba que algún test falla.
 
@@ -374,7 +398,7 @@ GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
 
 1. **`backend`**: `pytest`.
 2. **`web`**: `npm ci`, lint, pruebas y `build` de producción.
-3. **`integracion`**: arranca la API de pruebas y ejecuta las 80 pruebas de la web
+3. **`integracion`**: arranca la API de pruebas y ejecuta las 83 pruebas de la web
    contra ella. Solo empieza si las dos anteriores pasan.
 
 ## Estructura
@@ -385,11 +409,12 @@ GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
 ├── llm.py               # acceso a los modelos (Ollama / Gemini)
 ├── servicio.py          # lógica del asistente (la usan la consola y la API)
 ├── sesiones.py          # gestor de sesiones en memoria
+├── limites.py           # límites de uso: por IP y cupo diario del modelo
 ├── api.py               # API REST con FastAPI
 ├── recomendar.py        # cliente de consola
 ├── indexar.py           # carta → vectores → ChromaDB
 ├── validar_carta.py     # comprobación de coherencia de la carta
-├── tests/               # 217 tests con pytest
+├── tests/               # 236 tests con pytest
 ├── scripts/
 │   └── servidor_de_pruebas.py   # API real sin modelos, para las pruebas de integración
 ├── frontend/            # web (React + Vite)
@@ -397,7 +422,7 @@ GitHub Actions ejecuta tres tareas en cada `push` y `pull request`:
 │       ├── componentes/ # cabecera, carta, tarjetas, restricciones y chat/
 │       ├── hooks/       # useCarta (carga y filtros) y useChat (sesión y mensajes)
 │       ├── datos/       # textos y constantes del restaurante
-│       ├── pruebas/     # 80 pruebas con Vitest
+│       ├── pruebas/     # 83 pruebas con Vitest
 │       └── api.js       # único módulo que habla con la API
 ├── .github/workflows/   # integración continua (3 tareas)
 ├── requirements.txt
@@ -434,7 +459,9 @@ real de `bge-m3`.
   escribe el modelo.
 - **Las sesiones viven en memoria:** se pierden al reiniciar el servidor y no se
   comparten entre varios procesos. Para producción harían falta Redis o una base de datos.
-- **No hay autenticación ni límite de peticiones.** Una demo pública necesitaría ambos.
+- **No hay autenticación.** Los límites de uso son por IP: varias personas tras la misma
+  red comparten cuota, y quien cambie de IP obtiene una nueva. Con varios procesos del
+  servidor, cada uno llevaría su propia cuenta (haría falta Redis).
 - **CORS depende de la configuración:** si despliegas la web en otra dirección, hay que
   añadirla a `CORS_ORIGINS` o el navegador bloqueará las llamadas.
 - **Las restricciones se pierden al recargar la web.** Es intencionado (son datos de
@@ -461,7 +488,8 @@ real de `bge-m3`.
 - [x] Tests automáticos e integración continua
 - [x] Interfaz web con carta filtrable, widget de chat y tarjetas de platos
 - [x] Pruebas de la web y de integración con la API real
-- [ ] Autenticación y límite de uso para una demo pública
+- [x] Límites de uso (por IP, por conversación y cupo diario del modelo)
+- [ ] Autenticación, si la demo deja de ser pública
 - [ ] Despliegue con Docker y demo en línea
 - [ ] Mesas con restricciones mixtas: etiquetar la compatibilidad de cada plato en
       vez de ocultarlo

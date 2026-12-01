@@ -16,6 +16,7 @@ Uso:   uvicorn api:app --reload
 Docs:  http://127.0.0.1:8000/docs
 """
 import logging
+import math
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -24,12 +25,17 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from config import (
+    CONFIAR_EN_PROXY,
     CORS_ORIGINS,
     ETIQUETAS_ALERGENOS,
+    LIMITE_CHAT_POR_MIN,
+    LIMITE_SESIONES_POR_HORA,
+    MENSAJES_POR_SESION,
     PROVEEDOR_LLM,
     SESION_TTL_MIN,
     SESIONES_MAX,
 )
+from limites import CupoAgotado, LimitePorVentana
 from servicio import Asistente, crear_perfil, resumen_perfil
 from sesiones import GestorSesiones, SesionesLlenas
 
@@ -47,6 +53,8 @@ async def lifespan(app: FastAPI):
     # ("Ejecuta primero: python indexar.py").
     app.state.asistente = Asistente()
     app.state.gestor = GestorSesiones(ttl_segundos=SESION_TTL_MIN * 60, maximo=SESIONES_MAX)
+    app.state.limite_chat = LimitePorVentana(LIMITE_CHAT_POR_MIN, 60)
+    app.state.limite_sesiones = LimitePorVentana(LIMITE_SESIONES_POR_HORA, 3600)
     yield
 
 
@@ -71,6 +79,25 @@ app.add_middleware(
 
 def obtener_asistente(request: Request) -> Asistente:
     return request.app.state.asistente
+
+
+def ip_del_cliente(request: Request) -> str:
+    """IP con la que se cuentan los límites. Detrás de un proxy de confianza, la IP real
+    viene en X-Forwarded-For: se usa la ÚLTIMA entrada, que es la que añadió el proxy
+    (las anteriores las escribe el cliente y se pueden falsificar)."""
+    if CONFIAR_EN_PROXY:
+        reenviada = request.headers.get("x-forwarded-for", "")
+        if reenviada.strip():
+            return reenviada.split(",")[-1].strip()
+    return request.client.host if request.client else "desconocida"
+
+
+def limitar(limite: LimitePorVentana, request: Request, mensaje: str) -> None:
+    """Responde 429 (con Retry-After) si esta IP ha superado el límite."""
+    espera = limite.comprobar(ip_del_cliente(request))
+    if espera:
+        raise HTTPException(status_code=429, detail=mensaje,
+                            headers={"Retry-After": str(math.ceil(espera))})
 
 
 def obtener_gestor(request: Request) -> GestorSesiones:
@@ -228,9 +255,12 @@ def carta(
 @app.post("/sesiones", response_model=RespuestaSesion, status_code=201,
           summary="Crear una conversación")
 def crear_sesion(
+    request: Request,
     restricciones: Restricciones | None = None,
     gestor: GestorSesiones = Depends(obtener_gestor),
 ):
+    limitar(request.app.state.limite_sesiones, request,
+            "Has iniciado demasiadas conversaciones seguidas. Espera un poco e inténtalo de nuevo.")
     r = restricciones or Restricciones()
     perfil = perfil_o_422(r.alergenos, r.dieta, r.precio_max)
     try:
@@ -257,14 +287,34 @@ def cambiar_restricciones(
 
 @app.post("/chat", response_model=RespuestaChat, summary="Enviar un mensaje al asistente")
 def chat(
+    request: Request,
     peticion: PeticionChat,
     asistente: Asistente = Depends(obtener_asistente),
     gestor: GestorSesiones = Depends(obtener_gestor),
 ):
+    # Primero el límite por IP: así también se frenan las peticiones con sesiones inventadas.
+    limitar(request.app.state.limite_chat, request,
+            "Estás enviando mensajes demasiado rápido. Espera unos segundos e inténtalo de nuevo.")
     entrada = sesion_o_404(gestor, peticion.sesion_id)
     try:
         with entrada.bloqueo:  # un mensaje a la vez por sesión
+            if 0 < MENSAJES_POR_SESION <= entrada.mensajes:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Esta conversación ha llegado al máximo de mensajes. "
+                           "Cambia tus restricciones o recarga la página para empezar otra.",
+                )
             respuesta = asistente.responder(entrada.sesion, peticion.mensaje)
+            entrada.mensajes += 1
+    except HTTPException:
+        raise
+    except CupoAgotado:
+        logger.warning("Cupo diario del modelo agotado")
+        raise HTTPException(
+            status_code=503,
+            detail="El asistente ha llegado a su límite de uso de hoy. "
+                   "Puedes seguir consultando la carta; vuelve a probarlo mañana.",
+        )
     except Exception:
         # El detalle va al log del servidor; al cliente no se le muestran errores internos.
         logger.exception("Error al generar la respuesta")

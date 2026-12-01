@@ -26,6 +26,7 @@ class EntradaSesion:
     sesion: Sesion
     bloqueo: threading.Lock = field(default_factory=threading.Lock)
     ultimo_uso: float = 0.0
+    mensajes: int = 0  # mensajes ya respondidos en esta conversación
 
 
 class GestorSesiones:
